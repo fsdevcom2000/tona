@@ -10,7 +10,7 @@ loading, personal favorites on every device that you can share, users and roles.
 
 ## Docker
 
-    cp .env.example .env
+    cp env.example .env
     docker compose up -d --build
     docker compose logs tona      # password of the first administrator
 
