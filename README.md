@@ -1,6 +1,6 @@
 # Tona
 
-**Radio Without Boundaries** — a self-hosted web player for internet radio: M3U/PLS playlists, your own
+**Radio Without Boundaries** - a self-hosted web player for internet radio: M3U/PLS playlists, your own
 folders and streams (HLS included), duplicate removal by link, track titles, server-side search with lazy
 loading, personal favorites on every device that you can share, users and roles.
 
@@ -11,12 +11,6 @@ loading, personal favorites on every device that you can share, users and roles.
     docker compose logs tona      # password of the first administrator
 
 Open http://localhost:8000. The password must be changed at the first sign-in.
-
-### Upgrading from a version with the previous name
-
-Stop the old containers first, in the old project folder: `docker compose down` (**without** `-v`).
-Then start this version with the same `.env`. Library, users and favorites are kept; everyone signs in again.
-If you set `DATA_VOLUME` before, keep it.
 
 ## HTTPS
 
