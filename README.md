@@ -4,7 +4,7 @@
   <tr>
     <td valign="top">
       <h1>Tona</h1>
-      <p><strong>Radio Without Boundaries</strong> — a self-hosted web player for internet radio: M3U/PLS playlists, your own folders and streams (HLS included), duplicate removal by link, track titles, server-side search with lazy loading, personal favorites on every device that you can share, users and roles.</p>
+      <p><strong>Radio Without Boundaries</strong> - a self-hosted web player for internet radio: M3U/PLS playlists, your own folders and streams (HLS included), duplicate removal by link, track titles, server-side search with lazy loading, personal favorites on every device that you can share, users and roles.</p>
     </td>
     <td align="right" valign="top">
       <img src="frontend/public/icon-192.png" alt="Tona" width="96">
