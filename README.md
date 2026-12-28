@@ -4,7 +4,7 @@
   <tr>
     <td valign="top">
       <h1>Tona</h1>
-      <p><strong>Radio Without Boundaries</strong> — a self-hosted web player for internet radio. Supports M3U/PLS playlists, custom folders and streams (including HLS), duplicate removal by stream URL, track titles, server-side search with lazy loading, synchronized personal favorites, sharing, and user roles.</p>
+      <p><strong>Radio Without Boundaries</strong> - a self-hosted web player for internet radio. Supports M3U/PLS playlists, custom folders and streams (including HLS), duplicate removal by stream URL, track titles, server-side search with lazy loading, synchronized personal favorites, sharing, and user roles.</p>
     </td>
     <td align="right" valign="top">
       <img src="frontend/public/icon-192.png" alt="Tona" width="96">
@@ -168,6 +168,4 @@ uvicorn app.main:app --host 0.0.0.0 --port 8000
 - Installing Tona as a PWA requires HTTPS or localhost.
 - Each playlist supports up to 2,000 stations.
 
----
 
-**Tona** — Radio Without Boundaries.
