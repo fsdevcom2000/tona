@@ -73,11 +73,5 @@ The language appears in the menu automatically. The API returns a stable error `
     pip install -r requirements.txt
     uvicorn app.main:app --host 0.0.0.0 --port 8000
 
-## Development
-
-    cd backend  && pip install -r requirements-dev.txt && uvicorn app.main:app --reload
-    cd frontend && npm run dev      # http://localhost:5173
-    cd backend  && python -m pytest
-
 Track titles appear only if the station sends ICY metadata. HLS is not proxied.
 Installing as an app (PWA) needs HTTPS or localhost. One playlist holds up to 2000 stations.
