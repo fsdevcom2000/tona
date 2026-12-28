@@ -9,7 +9,7 @@ Self-hosted веб-плеер интернет-радио. Поддержка M3
 
 
 ```shell
-cp .env.example .env
+cp env.example .env
 docker compose up -d --build
 docker compose logs tona # первичный пароль админа (смена при первом входе)
 ```
