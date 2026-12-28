@@ -91,5 +91,27 @@ The language appears in the menu automatically. The API returns a stable error `
 | `REFRESH_MINUTES` | `30` | Refresh interval (in minutes) |
 | `PROXY_STREAMS` | `true` | Proxy streams |
 
+## Languages
+
+Built-in UI languages:
+
+| Language | File | Status |
+|---|---|---|
+| English (default) | `en.json` | native |
+| Deutsch | `de.json` | machine-translated |
+| Español | `es.json` | machine-translated |
+| Français | `fr.json` | machine-translated |
+| Italiano | `it.json` | machine-translated |
+| 日本語 | `ja.json` | machine-translated |
+| 한국어 | `ko.json` | machine-translated |
+| Nederlands | `nl.json` | machine-translated |
+| Polski | `pl.json` | machine-translated |
+| Português (Brasil) | `pt-BR.json` | machine-translated |
+| Русский | `ru.json` | machine-translated |
+| Türkçe | `tr.json` | machine-translated |
+| 简体中文 | `zh-CN.json` | machine-translated |
+
+> **Note:** English is the source and default language. All other translations were produced with **Google Translate** and may contain inaccuracies - corrections and improvements are welcome via pull requests.
+
 Track titles appear only if the station sends ICY metadata. HLS is not proxied.
 Installing as an app (PWA) needs HTTPS or localhost. One playlist holds up to 2000 stations.
