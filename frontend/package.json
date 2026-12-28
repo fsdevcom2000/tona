@@ -1,0 +1,22 @@
+{
+  "name": "tona",
+  "private": true,
+  "version": "4.5.1",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vue-tsc --noEmit && vite build"
+  },
+  "dependencies": {
+    "@fontsource-variable/manrope": "^5.3.2",
+    "hls.js": "^1.7.5",
+    "lucide-static": "0.468.0",
+    "vue": "^3.5.48"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-vue": "^6.1.2",
+    "typescript": "^6.0.3",
+    "vite": "^8.4.5",
+    "vue-tsc": "^3.4.4"
+  }
+}

@@ -1,0 +1,70 @@
+# Tona
+
+Self-hosted веб-плеер интернет-радио. Поддержка M3U/PLS, собственных папок и потоков (вкл. HLS), дедупликация по URL, ICY-теги, серверный поиск с ленивой подгрузкой, синхронизируемое избранное с шерингом и RBAC.
+## Запуск (Docker)
+
+
+```shell
+cp .env.example .env
+docker compose up -d --build
+docker compose logs tona # первичный пароль админа (смена при первом входе)
+```
+
+Доступен на `http://localhost:8000`.
+
+## HTTPS
+
+Встроенный TLS (укажите `DOMAIN` в `.env`, порты 80/443 должны быть открыты):
+
+
+```shell
+docker compose -f compose.yaml -f compose.https.yaml up -d --build
+```
+
+**За reverse proxy:** Задайте `COOKIE_SECURE=true` и `FORWARDED_ALLOW_IPS=<proxy_ip>` (IP можно посмотреть в `docker compose logs tona`). Прокси обязан передавать `X-Forwarded-For` и `X-Forwarded-Proto`. Не ставьте `*`, если порт `8000` торчит наружу (защита от спуфинга IP и обхода rate-limit).
+
+
+## Роли
+
+|Роль|Прослушивание|Плейлисты и папки|Пользователи|
+|---|---|---|---|
+|Слушатель|да|нет|нет|
+|Редактор|да|да|нет|
+|Админ|да|да|да|
+
+Сброс пароля админа:
+
+```shell
+docker compose exec tona python -m app.manage reset-password admin
+```
+
+## Локализация
+
+Скопируйте `frontend/src/locales/en.json` в `<lang>.json`, переведите значения и пересоберите проект — язык подхватится автоматически. API возвращает `code` ошибки и `detail` на английском; клиент переводит по коду.
+
+## Безопасность
+
+- Хеши паролей `scrypt`; сессионные cookie `HttpOnly`, `SameSite=Strict` (TTL 30 дней).
+    
+- Rate-limit на вход, CSRF, CSP и базовые заголовки безопасности.
+    
+- Смена/сброс пароля и блокировка отзывают активные сессии.
+    
+- Редакторы имеют доступ к LAN-адресам (для локальных потоков) - выдавайте роль с осторожностью.
+    
+- Без прокси браузер тянет потоки напрямую.
+    
+
+## Сборка без Docker (Python 3.12+, Node 22+)
+
+Bash
+
+```shell
+cd frontend && npm ci && npm run build
+cd ../backend && python -m venv .venv && . .venv/bin/activate # Win: .venv\Scripts\activate
+pip install -r requirements.txt && uvicorn app.main:app --host 0.0.0.0 --port 8000
+```
+
+
+**Заметки:** Названия треков требуют ICY-метаданных. HLS не проксируется.
+Для PWA нужен HTTPS или `localhost`. Лимит - 2000 станций на плейлист.

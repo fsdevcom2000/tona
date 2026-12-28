@@ -1,0 +1,19 @@
+# docker compose -f compose.yaml -f compose.https.yaml up -d --build
+services:
+  tona:
+    ports: !reset []
+    environment:
+      COOKIE_SECURE: "true"
+      FORWARDED_ALLOW_IPS: "*" # safe only because the port is not published
+  caddy:
+    image: caddy:2-alpine
+    command: caddy reverse-proxy --from ${DOMAIN:?set DOMAIN in .env} --to tona:8000
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - caddy-data:/data
+    restart: unless-stopped
+
+volumes:
+  caddy-data:

@@ -1,0 +1,32 @@
+name: tona
+
+services:
+  tona:
+    build: .
+    image: tona
+    container_name: tona
+    ports:
+      - "${PORT:-8000}:8000"
+    environment:
+      ADMIN_USERNAME: ${ADMIN_USERNAME:-admin}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      # Address of your own reverse proxy: only from it the client address and HTTPS are trusted.
+      FORWARDED_ALLOW_IPS: ${FORWARDED_ALLOW_IPS:-127.0.0.1}
+      DEFAULT_PLAYLIST_URL: ${DEFAULT_PLAYLIST_URL:-}
+      REFRESH_MINUTES: ${REFRESH_MINUTES:-30}
+      PROXY_STREAMS: ${PROXY_STREAMS:-true}
+    volumes:
+      - data:/data
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+
+volumes:
+  data:
+    name: ${DATA_VOLUME:-tona-data}
