@@ -71,3 +71,15 @@ The language appears in the menu automatically. The API returns a stable error `
 
 Track titles appear only if the station sends ICY metadata. HLS is not proxied.
 Installing as an app (PWA) needs HTTPS or localhost. One playlist holds up to 2000 stations.
+
+| Variable | Value | Description |
+|---|---|---|
+| `PORT` | `8000` | Port the app listens on |
+| `ADMIN_USERNAME` | `admin` | First administrator username (created only while there are no users) |
+| `ADMIN_PASSWORD` | *(empty)* | Administrator password. With an empty password a random one is generated and printed to the log |
+| `COOKIE_SECURE` | `false` | `true` if the site is opened over HTTPS only |
+| `FORWARDED_ALLOW_IPS` | `127.0.0.1` | IP of your own reverse proxy as the container sees it (see "Own reverse proxy" in README) |
+| `DOMAIN` | *(empty)* | Domain for `compose.https.yaml` |
+| `DEFAULT_PLAYLIST_URL` | *(empty)* | Playlist added on the very first start (optional) |
+| `REFRESH_MINUTES` | `30` | Refresh interval (in minutes) |
+| `PROXY_STREAMS` | `true` | Proxy streams |
