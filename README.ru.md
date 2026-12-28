@@ -69,10 +69,6 @@ cd ../backend && python -m venv .venv && . .venv/bin/activate # Win: .venv\Scrip
 pip install -r requirements.txt && uvicorn app.main:app --host 0.0.0.0 --port 8000
 ```
 
-
-**Заметки:** Названия треков требуют ICY-метаданных. HLS не проксируется.
-Для PWA нужен HTTPS или `localhost`. Лимит - 2000 станций на плейлист.
-
 ## Переменные окружения
 
 
@@ -87,3 +83,6 @@ pip install -r requirements.txt && uvicorn app.main:app --host 0.0.0.0 --port 80
 | `DEFAULT_PLAYLIST_URL` | *(пусто)* | Плейлист, добавляемый при самом первом запуске (опционально) |
 | `REFRESH_MINUTES` | `30` | Интервал обновления (в минутах) |
 | `PROXY_STREAMS` | `true` | Проксирование потоков |
+
+**Заметки:** Названия треков требуют ICY-метаданных. HLS не проксируется.
+Для PWA нужен HTTPS или `localhost`. Лимит - 2000 станций на плейлист.
