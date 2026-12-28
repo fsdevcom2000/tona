@@ -71,9 +71,6 @@ The language appears in the menu automatically. The API returns a stable error `
     pip install -r requirements.txt
     uvicorn app.main:app --host 0.0.0.0 --port 8000
 
-Track titles appear only if the station sends ICY metadata. HLS is not proxied.
-Installing as an app (PWA) needs HTTPS or localhost. One playlist holds up to 2000 stations.
-
 ## Environment variables
 
 | Variable | Value | Description |
@@ -87,3 +84,6 @@ Installing as an app (PWA) needs HTTPS or localhost. One playlist holds up to 20
 | `DEFAULT_PLAYLIST_URL` | *(empty)* | Playlist added on the very first start (optional) |
 | `REFRESH_MINUTES` | `30` | Refresh interval (in minutes) |
 | `PROXY_STREAMS` | `true` | Proxy streams |
+
+Track titles appear only if the station sends ICY metadata. HLS is not proxied.
+Installing as an app (PWA) needs HTTPS or localhost. One playlist holds up to 2000 stations.
