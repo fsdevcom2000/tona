@@ -111,7 +111,9 @@ Built-in UI languages:
 | Türkçe | `tr.json` | machine-translated |
 | 简体中文 | `zh-CN.json` | machine-translated |
 
-> **Note:** English is the source and default language. All other translations were produced with **Google Translate** and may contain inaccuracies - corrections and improvements are welcome via pull requests.
+> **Note:** English is the source and default language. All other translations were produced with **Google Translate** and may contain inaccuracies.
+
+***
 
 Track titles appear only if the station sends ICY metadata. HLS is not proxied.
 Installing as an app (PWA) needs HTTPS or localhost. One playlist holds up to 2000 stations.
