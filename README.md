@@ -1,12 +1,18 @@
 [English](README.md) | [Русский](README.ru.md)
 
+<table>
+  <tr>
+    <td valign="top">
+      <h1>Tona</h1>
+      <p><strong>Radio Without Boundaries</strong> — a self-hosted web player for internet radio: M3U/PLS playlists, your own folders and streams (HLS included), duplicate removal by link, track titles, server-side search with lazy loading, personal favorites on every device that you can share, users and roles.</p>
+    </td>
+    <td align="right" valign="top">
+      <img src="frontend/public/icon-192.png" alt="Tona" width="96">
+    </td>
+  </tr>
+</table>
+
 <img width="1344" height="728" alt="screenshot" src="https://github.com/user-attachments/assets/ebc6e7c9-fc34-4872-b296-cef3bcbf5bf2" />
-
-# Tona
-
-**Radio Without Boundaries** - a self-hosted web player for internet radio: M3U/PLS playlists, your own
-folders and streams (HLS included), duplicate removal by link, track titles, server-side search with lazy
-loading, personal favorites on every device that you can share, users and roles.
 
 ## Docker
 
