@@ -72,6 +72,8 @@ The language appears in the menu automatically. The API returns a stable error `
 Track titles appear only if the station sends ICY metadata. HLS is not proxied.
 Installing as an app (PWA) needs HTTPS or localhost. One playlist holds up to 2000 stations.
 
+## Environment variables
+
 | Variable | Value | Description |
 |---|---|---|
 | `PORT` | `8000` | Port the app listens on |
