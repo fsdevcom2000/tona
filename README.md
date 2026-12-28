@@ -1,3 +1,5 @@
+<img width="1344" height="728" alt="screenshot" src="https://github.com/user-attachments/assets/ebc6e7c9-fc34-4872-b296-cef3bcbf5bf2" />
+
 # Tona
 
 **Radio Without Boundaries** - a self-hosted web player for internet radio: M3U/PLS playlists, your own
