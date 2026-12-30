@@ -11,6 +11,7 @@
   </tr>
 </table>
 <img width="1344" height="728" alt="Tona screenshot" src="https://github.com/user-attachments/assets/ebc6e7c9-fc34-4872-b296-cef3bcbf5bf2" />
+
 ## Features
 
 - Import M3U and PLS playlists.
