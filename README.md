@@ -10,7 +10,8 @@
     </td>
   </tr>
 </table>
-<img width="1344" height="728" alt="Tona screenshot" src="https://github.com/user-attachments/assets/ebc6e7c9-fc34-4872-b296-cef3bcbf5bf2" />
+<img width="1344" height="729" alt="screenshot" src="https://github.com/user-attachments/assets/d5f9f3b5-cf1f-4e4f-8969-c3eee2baebb3" />
+
 
 ## Features
 
