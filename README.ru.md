@@ -10,7 +10,8 @@
     </td>
   </tr>
 </table>
-<img width="1344" height="728" alt="Скриншот Tona" src="https://github.com/user-attachments/assets/ebc6e7c9-fc34-4872-b296-cef3bcbf5bf2" />
+<img width="1344" height="729" alt="screenshot" src="https://github.com/user-attachments/assets/58c51b45-2604-45af-a5b0-a7473b34392f" />
+
 
 ## Возможности
 - Импорт плейлистов M3U и PLS.
