@@ -157,3 +157,9 @@ uvicorn app.main:app --host 0.0.0.0 --port 8000
 - HLS streams are played directly by the browser and are not routed through the server-side stream proxy.
 - Installing Tona as a PWA requires HTTPS or localhost.
 - Each playlist supports up to 2,000 stations.
+
+## License
+
+Tona is licensed under the [MIT License](LICENSE).
+
+Copyright © 2026 fsdevcom2000.
