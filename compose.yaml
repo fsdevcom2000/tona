@@ -32,5 +32,4 @@ services:
 
 volumes:
   data:
-    # The default is the volume of the first version, so the library is kept.
     name: ${DATA_VOLUME:-tona-data}
