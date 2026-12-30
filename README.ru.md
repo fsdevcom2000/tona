@@ -11,6 +11,7 @@
   </tr>
 </table>
 <img width="1344" height="728" alt="Скриншот Tona" src="https://github.com/user-attachments/assets/ebc6e7c9-fc34-4872-b296-cef3bcbf5bf2" />
+
 ## Возможности
 - Импорт плейлистов M3U и PLS.
 - Организация радиостанций по пользовательским папкам.
