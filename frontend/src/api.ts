@@ -11,6 +11,14 @@ export interface StreamInfo {
   available: boolean; contentType?: string; bitrate?: string; sampleRate?: string; channels?: string
   name?: string; genre?: string; description?: string; website?: string; server?: string
 }
+export interface Recording {
+  id: number; stationId: string; station: string; startAt: number; duration: number; length: number
+  days: number[]; time: string
+  bitrate: number; status: 'scheduled' | 'recording' | 'done' | 'failed'; size: number; error: string
+}
+export interface RecordingList {
+  available: boolean; items: Recording[]; used: number; quota: number; keepDays: number; maxMinutes: number
+}
 export interface Person { id: number; username: string }
 export interface Shared extends Person { count: number; rev: string }
 export interface Shares { everyone: boolean; users: number[] }
@@ -18,7 +26,7 @@ export interface NewSource { type: Source['type']; name: string; url: string; co
 
 export type Role = 'admin' | 'editor' | 'listener'
 export interface User {
-  id: number; username: string; role: Role; active: boolean; mustChange: boolean; lastLogin: number | null; language: string | null
+  id: number; username: string; role: Role; active: boolean; mustChange: boolean; lastLogin: number | null; language: string | null; recordBitrate: number
 }
 export const ROLES: Role[] = ['admin', 'editor', 'listener']
 
@@ -65,5 +73,10 @@ export const api = {
   copyFavorites: (owner: number) => request<void>(`/api/favorites/copy/${owner}`, 'POST'),
   clearFavorites: () => request<void>('/api/favorites', 'DELETE'),
   info: (id: string) => request<StreamInfo>(`/api/stations/${id}/info`),
+  recordings: () => request<RecordingList>('/api/recordings'),
+  record: (body: { stationId: string; minutes: number; startAt: number | null; days: number[]; timezone: string }) => request<Recording>('/api/recordings', 'POST', body),
+  stopRecording: (id: number) => request<void>(`/api/recordings/${id}/stop`, 'POST'),
+  deleteRecording: (id: number) => request<void>(`/api/recordings/${id}`, 'DELETE'),
+  setRecordBitrate: (bitrate: number) => request<void>('/api/auth/recording', 'PUT', { bitrate }),
   title: (id: string) => request<{ title: string }>(`/api/stations/${id}/title`),
 }

@@ -1,19 +1,16 @@
 [English](README.md) | [Русский](README.ru.md)
-
 <table>
   <tr>
     <td valign="top">
       <h1>Tona</h1>
-      <p><strong>Radio Without Boundaries</strong> - a self-hosted web player for internet radio. Supports M3U/PLS playlists, custom folders and streams (including HLS), duplicate removal by stream URL, track titles, server-side search with lazy loading, synchronized personal favorites, sharing, and user roles.</p>
+      <p><strong>Radio Without Boundaries</strong> - a self-hosted web player for internet radio. Supports M3U/PLS playlists, custom folders and streams (including HLS), duplicate removal by stream URL, track titles, server-side search with lazy loading, synchronized personal favorites, sharing, user roles, and on-demand or scheduled radio recording in OGG (Opus) format.</p>
     </td>
     <td align="right" valign="top">
       <img src="frontend/public/icon-192.png" alt="Tona" width="96">
     </td>
   </tr>
 </table>
-
 <img width="1344" height="728" alt="Tona screenshot" src="https://github.com/user-attachments/assets/ebc6e7c9-fc34-4872-b296-cef3bcbf5bf2" />
-
 ## Features
 
 - Import M3U and PLS playlists.
@@ -21,13 +18,14 @@
 - Add and manage individual radio streams, including HLS.
 - Automatically remove duplicate stations by stream URL.
 - Display track titles using ICY metadata.
+- Record radio stations on demand or schedule recordings in advance.
+- Save recordings in OGG format using the Opus audio codec.
 - Server-side station search with lazy loading.
 - Personal favorites synchronized across devices.
 - Share favorites with other users.
 - User management with role-based access control.
 - Multilingual interface.
 - Installable Progressive Web App (PWA).
-
 ## Installation (Docker)
 
 ```bash
@@ -39,7 +37,6 @@ docker compose logs tona      # password of the first administrator
 Open http://localhost:8000.
 
 The administrator must change the password at the first sign-in.
-
 ## HTTPS
 
 Without HTTPS, credentials and session cookies are transmitted without transport encryption. Use plain HTTP only in trusted networks.
@@ -49,7 +46,6 @@ For external access, set `DOMAIN` in `.env`. DNS must point to your server, and 
 ```bash
 docker compose -f compose.yaml -f compose.https.yaml up -d --build
 ```
-
 ### Own reverse proxy
 
 If you use your own reverse proxy, set the following variables in `.env`:
@@ -65,11 +61,8 @@ The proxy must send the following headers:
 
 - `X-Forwarded-For`
 - `X-Forwarded-Proto`
-
 Do not use `*` for `FORWARDED_ALLOW_IPS` while port 8000 is directly accessible. Otherwise, clients could spoof their IP addresses and bypass the login rate limit.
-
 ## Environment variables
-
 | Variable | Default | Description |
 |---|---|---|
 | `PORT` | `8000` | Port the application listens on |
@@ -81,7 +74,10 @@ Do not use `*` for `FORWARDED_ALLOW_IPS` while port 8000 is directly accessible.
 | `DEFAULT_PLAYLIST_URL` | *(empty)* | Optional playlist imported on the first start |
 | `REFRESH_MINUTES` | `30` | Playlist refresh interval in minutes |
 | `PROXY_STREAMS` | `true` | Enable or disable stream proxying |
-
+| `RECORD_MAX_MINUTES` | `120` | Maximum duration of a single recording, in minutes (up to 120) |
+| `RECORD_QUOTA_MB` | `1024` | Recording storage quota per user, in MB |
+| `RECORD_KEEP_DAYS` | `7` | Number of days recordings are kept |
+| `RECORD_MAX_CONCURRENT` | `4` | Maximum number of recordings running simultaneously on the server |
 ## Roles
 
 | Role | Listen | Edit playlists and folders | Manage users |
@@ -97,7 +93,6 @@ If you forget the administrator password, reset it using:
 ```bash
 docker compose exec tona python -m app.manage reset-password admin
 ```
-
 ## Security
 
 - Passwords are stored as scrypt hashes.
@@ -106,7 +101,6 @@ docker compose exec tona python -m app.manage reset-password admin
 - Password changes, resets, and account blocking invalidate existing sessions.
 - Editors can access addresses on the local network to support your own radio servers. Grant this role only to trusted users.
 - Without stream proxying, the browser connects directly to the radio station.
-
 ## Adding a language
 
 1. Copy `frontend/src/locales/en.json` to a new file, for example `es.json`.
@@ -116,11 +110,9 @@ docker compose exec tona python -m app.manage reset-password admin
 The new language appears in the language menu automatically.
 
 The API returns stable error `code` values with English `detail` messages. The client translates errors using their codes.
-
 ## Languages
 
 Built-in interface languages:
-
 | Language | File | Status |
 |---|---|---|
 | English (default) | `en.json` | Native |
@@ -136,9 +128,7 @@ Built-in interface languages:
 | Русский | `ru.json` | Machine-translated |
 | Türkçe | `tr.json` | Machine-translated |
 | 简体中文 | `zh-CN.json` | Machine-translated |
-
 > **Note:** English is the source and default language. Other translations are provided for convenience and may contain inaccuracies.
-
 ## Installation without Docker
 
 Requirements: Python 3.12+ and Node.js 22+.
@@ -160,12 +150,9 @@ python -m venv .venv
 pip install -r requirements.txt
 uvicorn app.main:app --host 0.0.0.0 --port 8000
 ```
-
 ## Limitations and notes
 
 - Track titles are displayed only when the radio station provides ICY metadata.
 - HLS streams are played directly by the browser and are not routed through the server-side stream proxy.
 - Installing Tona as a PWA requires HTTPS or localhost.
 - Each playlist supports up to 2,000 stations.
-
-

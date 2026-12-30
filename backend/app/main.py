@@ -14,10 +14,11 @@ from fastapi.responses import JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import auth, icy, playlist, stream_info
+from . import auth, icy, playlist, recordings, stream_info
 from .config import Settings
 from .db import Database
 from .errors import AppError, FetchError
+from .recorder import Recorder
 from .net import USER_AGENT, check_url, fetch_bytes, open_url
 from .store import Store
 
@@ -110,9 +111,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if store.is_new and cfg.default_playlist_url:
             source = store.add("playlist", "My radio", cfg.default_playlist_url, [])
             source["error"] = AppError("not_loaded").info()
+        app.state.cfg = cfg
+        recorder = app.state.recorder = Recorder(cfg, app.state.db, app.state.http)
+        recorder.start()
         task = asyncio.create_task(refresh_loop())
         yield
         task.cancel()
+        await recorder.close()
         await app.state.http.aclose()
         app.state.db.close()
 
@@ -207,7 +212,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         for station_id in shared_favorites(owner_id, user):
             if station_id in app.state.store.index:
                 app.state.db.set_favorite(user["id"], station_id, True)
-        app.state.db.hide_share(user["id"], owner_id)
+        app.state.db.hide_share(user["id"], owner_id)  # added: no need to list it any more
 
     @api.delete("/favorites", status_code=204)
     async def clear_favorites(user: dict = Depends(auth.active_user)):
@@ -373,6 +378,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return StreamingResponse(body(), media_type=content_type, headers=headers)
 
     app.include_router(api)
+    app.include_router(recordings.build_router())
     app.include_router(auth.build_router(cfg))
 
     if cfg.static_dir.is_dir():

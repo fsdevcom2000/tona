@@ -34,6 +34,10 @@ class Language(BaseModel):
     language: str = Field(pattern=r"^[a-z]{2}(-[A-Z]{2})?$")
 
 
+class RecordingSettings(BaseModel):
+    bitrate: Literal[32, 64, 96, 128]
+
+
 class NewUser(BaseModel):
     username: str = Field(pattern=USERNAME)
     password: str = Field(min_length=8, max_length=128)
@@ -112,7 +116,7 @@ def admin(user: dict = Depends(active_user)) -> dict:
 def profile(user: dict) -> dict:
     return {
         "id": user["id"], "username": user["username"], "role": user["role"],
-        "active": bool(user["active"]), "mustChange": bool(user["must_change"]), "lastLogin": user["last_login"], "language": user["language"],
+        "active": bool(user["active"]), "mustChange": bool(user["must_change"]), "lastLogin": user["last_login"], "language": user["language"], "recordBitrate": user["record_bitrate"],
     }
 
 
@@ -180,6 +184,10 @@ def build_router(cfg: Settings) -> APIRouter:
     @router.put("/auth/language", status_code=204)
     async def set_language(body: Language, request: Request, user: dict = Depends(current_user)):
         request.app.state.db.update_user(user["id"], language=body.language)
+
+    @router.put("/auth/recording", status_code=204)
+    async def set_recording(body: RecordingSettings, request: Request, user: dict = Depends(active_user)):
+        request.app.state.db.update_user(user["id"], record_bitrate=body.bitrate)
 
     @router.get("/users", dependencies=[Depends(admin)])
     async def users(request: Request):

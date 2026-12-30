@@ -7,6 +7,8 @@ RUN npm run build
 
 FROM python:3.12-slim
 WORKDIR /app
+# ffmpeg encodes the recordings to Opus
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg && rm -rf /var/lib/apt/lists/*
 ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 DATA_DIR=/data STATIC_DIR=/app/static
 COPY backend/requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt

@@ -21,7 +21,8 @@ CREATE TABLE IF NOT EXISTS users (
     created INTEGER NOT NULL,
     last_login INTEGER,
     language TEXT,
-    share_all INTEGER NOT NULL DEFAULT 0
+    share_all INTEGER NOT NULL DEFAULT 0,
+    record_bitrate INTEGER NOT NULL DEFAULT 96
 );
 CREATE TABLE IF NOT EXISTS sessions (
     token TEXT PRIMARY KEY,
@@ -32,6 +33,24 @@ CREATE TABLE IF NOT EXISTS favorite_shares (
     owner_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     viewer_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     PRIMARY KEY (owner_id, viewer_id)
+);
+CREATE TABLE IF NOT EXISTS recordings (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    station_id TEXT NOT NULL,
+    station_name TEXT NOT NULL,
+    url TEXT NOT NULL,
+    start_at INTEGER NOT NULL,
+    duration INTEGER NOT NULL,
+    bitrate INTEGER NOT NULL,
+    status TEXT NOT NULL DEFAULT 'scheduled',
+    size INTEGER NOT NULL DEFAULT 0,
+    length INTEGER NOT NULL DEFAULT 0,
+    error TEXT NOT NULL DEFAULT '',
+    ended INTEGER NOT NULL DEFAULT 0,
+    repeat_days TEXT NOT NULL DEFAULT '',
+    repeat_time TEXT NOT NULL DEFAULT '',
+    timezone TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS hidden_shares (
     viewer_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -87,6 +106,12 @@ class Database:
             self.conn.execute("ALTER TABLE users ADD COLUMN language TEXT")
         if "share_all" not in columns:
             self.conn.execute("ALTER TABLE users ADD COLUMN share_all INTEGER NOT NULL DEFAULT 0")
+        if "record_bitrate" not in columns:
+            self.conn.execute("ALTER TABLE users ADD COLUMN record_bitrate INTEGER NOT NULL DEFAULT 96")
+        columns = [row["name"] for row in self.conn.execute("PRAGMA table_info(recordings)")]
+        for name in ("repeat_days", "repeat_time", "timezone"):
+            if name not in columns:
+                self.conn.execute(f"ALTER TABLE recordings ADD COLUMN {name} TEXT NOT NULL DEFAULT ''")
 
     def close(self) -> None:
         self.conn.close()
@@ -115,7 +140,7 @@ class Database:
         return self.user(cursor.lastrowid)
 
     def update_user(self, user_id: int, **fields) -> None:
-        allowed = {"password", "role", "active", "must_change", "last_login", "language"}
+        allowed = {"password", "role", "active", "must_change", "last_login", "language", "record_bitrate"}
         assert fields.keys() <= allowed
         columns = ", ".join(f"{name} = ?" for name in fields)
         self.conn.execute(f"UPDATE users SET {columns} WHERE id = ?", (*fields.values(), user_id))
@@ -170,6 +195,33 @@ class Database:
             (viewer_id, viewer_id),
         )
         return [dict(r) for r in rows]
+
+    def recordings(self, user_id: int | None = None, status: str | None = None) -> list[dict]:
+        rows = self.conn.execute(
+            "SELECT * FROM recordings WHERE (?1 IS NULL OR user_id = ?1) AND (?2 IS NULL OR status = ?2) "
+            "ORDER BY start_at DESC, id DESC",
+            (user_id, status),
+        )
+        return [dict(r) for r in rows]
+
+    def recording(self, recording_id: int) -> dict | None:
+        return self._one("SELECT * FROM recordings WHERE id = ?", recording_id)
+
+    def create_recording(self, user_id, station_id, name, url, start_at, duration, bitrate,
+                         repeat_days="", repeat_time="", timezone="") -> int:
+        return self.conn.execute(
+            "INSERT INTO recordings (user_id, station_id, station_name, url, start_at, duration, bitrate, "
+            "repeat_days, repeat_time, timezone) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (user_id, station_id, name, url, start_at, duration, bitrate, repeat_days, repeat_time, timezone),
+        ).lastrowid
+
+    def update_recording(self, recording_id: int, **fields) -> None:
+        assert fields.keys() <= {"status", "size", "length", "error", "ended", "repeat_days"}
+        columns = ", ".join(f"{name} = ?" for name in fields)
+        self.conn.execute(f"UPDATE recordings SET {columns} WHERE id = ?", (*fields.values(), recording_id))
+
+    def delete_recording(self, recording_id: int) -> None:
+        self.conn.execute("DELETE FROM recordings WHERE id = ?", (recording_id,))
 
     def create_session(self, user_id: int) -> str:
         token = secrets.token_urlsafe(32)

@@ -4,7 +4,6 @@ services:
   tona:
     build: .
     image: tona
-    container_name: tona
     ports:
       - "${PORT:-8000}:8000"
     environment:
@@ -16,6 +15,10 @@ services:
       DEFAULT_PLAYLIST_URL: ${DEFAULT_PLAYLIST_URL:-}
       REFRESH_MINUTES: ${REFRESH_MINUTES:-30}
       PROXY_STREAMS: ${PROXY_STREAMS:-true}
+      RECORD_MAX_MINUTES: ${RECORD_MAX_MINUTES:-120}
+      RECORD_QUOTA_MB: ${RECORD_QUOTA_MB:-1024}
+      RECORD_KEEP_DAYS: ${RECORD_KEEP_DAYS:-7}
+      RECORD_MAX_CONCURRENT: ${RECORD_MAX_CONCURRENT:-4}
     volumes:
       - data:/data
     read_only: true
@@ -29,4 +32,5 @@ services:
 
 volumes:
   data:
+    # The default is the volume of the first version, so the library is kept.
     name: ${DATA_VOLUME:-tona-data}

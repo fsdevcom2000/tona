@@ -9,6 +9,11 @@ import Modal from './components/Modal.vue'
 import SettingsDialog from './components/SettingsDialog.vue'
 import ShareDialog from './components/ShareDialog.vue'
 import InfoDialog from './components/InfoDialog.vue'
+import FilterMenu from './components/FilterMenu.vue'
+import { cleanGroup } from './format'
+import RecordDialog from './components/RecordDialog.vue'
+import RecordingsPanel from './components/RecordingsPanel.vue'
+import { planned, recordings, reloadRecordings, running } from './recordings'
 import { sourceIcon } from './sourceIcon'
 import UsersPanel from './components/UsersPanel.vue'
 import UserMenu from './components/UserMenu.vue'
@@ -22,6 +27,15 @@ const emit = defineEmits<{ logout: [] }>()
 const settings = ref(false)
 const sharing = ref(false)
 const details = ref<Station | null>(null)
+const toRecord = ref<Station | null>(null)
+
+// The record button stops the running recording, otherwise it opens the dialog.
+async function recordButton() {
+  if (!running.value) { toRecord.value = player.station; return }
+  try { await api.stopRecording(running.value.id); await reloadRecordings() }
+  catch (e) { error.value = (e as Error).message }
+}
+let recordTimer: number
 const changing = ref(false)
 const library = ref<Library>({ readOnly: true, proxy: false, sources: [], favorites: [], shared: [] })
 const view = ref(load('view', 'all'))
@@ -81,7 +95,7 @@ const searchInput = ref<HTMLInputElement>()
 const mac = /Mac|iPhone|iPad/.test(navigator.platform)
 
 async function openSearch() {
-  if (view.value === 'users') view.value = 'all'
+  if (view.value === 'users' || view.value === 'recordings') view.value = 'all'
   searching.value = true
   await nextTick()
   searchInput.value?.focus()
@@ -99,13 +113,12 @@ const shortcut = (e: KeyboardEvent) => {
 }
 
 function show(id: string) {
-  if (id === 'users') searching.value = false
+  if (id === 'users' || id === 'recordings') searching.value = false
   view.value = id
   scroller.value?.scrollTo(0, 0)
 }
 
-const host = (url: string) => { try { return new URL(url).hostname } catch { return '' } }
-const subtitle = (s: Station) => [s.group, host(s.url)].filter(Boolean).join(' • ')
+const subtitle = (s: Station) => cleanGroup(s.group)
 
 const heading = computed(() => owner.value ? t('share.title', { name: owner.value.username })
   : current.value?.name ?? t(view.value === 'favorites' ? 'nav.favorites' : 'nav.all'))
@@ -130,7 +143,7 @@ function params(offset: number, limit = PAGE): Record<string, string> {
 }
 
 async function fetchPage(offset: number, limit = PAGE) {
-  if (view.value === 'users') return
+  if (view.value === 'users' || view.value === 'recordings') return
   const id = generation
   fetching.value = true
   try {
@@ -190,7 +203,7 @@ async function reload() {
     if (started === revision && !pending) favorites.value = [...library.value.favorites]
     await importLocalFavorites()
     player.proxyAvailable = library.value.proxy
-    if (!['all', 'favorites'].includes(view.value) && !current.value && !owner.value && !(view.value === 'users' && props.user.role === 'admin')) view.value = 'all'
+    if (!['all', 'favorites', 'recordings'].includes(view.value) && !current.value && !owner.value && !(view.value === 'users' && props.user.role === 'admin')) view.value = 'all'
     const last = load('last', '')
     if (!player.station && last) player.station = await api.station(last).catch(() => null)
     // Refetch the visible part only when something changed, keeping the loaded length.
@@ -212,6 +225,9 @@ const onVisible = () => { if (!document.hidden) reload() } // sync after switchi
 onMounted(() => {
   document.addEventListener('visibilitychange', onVisible)
   document.addEventListener('keydown', shortcut)
+  reloadRecordings().catch(() => {})
+  // While something is planned or running, follow its state.
+  recordTimer = window.setInterval(() => { if (planned.value && !document.hidden) reloadRecordings().catch(() => {}) }, 5000)
   reload()
   timer = window.setInterval(reload, 60_000)
 })
@@ -221,6 +237,8 @@ onUnmounted(() => {
   observer?.disconnect()
   document.removeEventListener('visibilitychange', onVisible)
   document.removeEventListener('keydown', shortcut)
+  clearInterval(recordTimer)
+  recordings.items = []
   stop()
   player.station = null
   document.title = 'Tona'
@@ -332,7 +350,7 @@ const hideImage = (e: Event) => ((e.target as HTMLElement).style.display = 'none
         <Icon name="panel-left" />
       </button>
       <Brand />
-      <div v-if="view !== 'users'" class="searchbar">
+      <div v-if="view !== 'users' && view !== 'recordings'" class="searchbar">
         <label class="search">
           <Icon name="search" />
           <input ref="searchInput" v-model="query" type="search" :placeholder="t('list.search')" :aria-label="t('list.search')">
@@ -340,7 +358,7 @@ const hideImage = (e: Event) => ((e.target as HTMLElement).style.display = 'none
         </label>
         <select v-if="groups.length" v-model="group" :aria-label="t('list.group')">
           <option value="">{{ t('list.allGroups') }}</option>
-          <option v-for="g in groups" :key="g">{{ g }}</option>
+          <option v-for="g in groups" :key="g" :value="g">{{ cleanGroup(g) }}</option>
         </select>
       </div>
       <button class="icon search-toggle" :aria-label="t('nav.search')" :aria-expanded="searching" @click="toggleSearch">
@@ -354,6 +372,7 @@ const hideImage = (e: Event) => ((e.target as HTMLElement).style.display = 'none
         <div class="sources">
           <button :class="{ on: view === 'all' }" @click="show('all')"><Icon name="radio" /><span>{{ t('nav.all') }}</span><small>{{ number(count) }}</small></button>
           <button :class="{ on: view === 'favorites' }" @click="show('favorites')"><Icon name="star" :filled="view === 'favorites'" /><span>{{ t('nav.favorites') }}</span></button>
+          <button :class="{ on: view === 'recordings' }" @click="show('recordings')"><Icon name="circle-dot" /><span>{{ t('rec.mine') }}</span><small v-if="recordings.items.length">{{ recordings.items.length }}</small></button>
           <template v-if="library.shared.length">
             <p class="section">{{ t('share.section') }}</p>
             <button v-for="o in library.shared" :key="o.id" :class="{ on: view === sharedView(o.id) }" @click="show(sharedView(o.id))">
@@ -371,6 +390,9 @@ const hideImage = (e: Event) => ((e.target as HTMLElement).style.display = 'none
       <main v-if="view === 'users' && user.role === 'admin'">
         <UsersPanel :me="user" />
       </main>
+      <main v-else-if="view === 'recordings'">
+        <RecordingsPanel />
+      </main>
       <main v-else ref="scroller">
         <div class="titlebar">
           <h2>{{ heading }}</h2>
@@ -383,10 +405,13 @@ const hideImage = (e: Event) => ((e.target as HTMLElement).style.display = 'none
           <button v-if="view === 'favorites'" class="button small" :disabled="!favorites.length" @click="clearFavorites"><Icon name="trash-2" />{{ t('fav.clear') }}</button>
           <button v-if="owner" class="button small" :disabled="busy || !total" @click="copyShared(owner.id)"><Icon name="plus" />{{ t('share.copy') }}</button>
           <div class="chips">
+            <button v-if="group" class="chip on picked" @click="group = ''"><span>{{ cleanGroup(group) }}</span><Icon name="x" /></button>
+            <button class="chip shared-chip" @click="show('recordings')"><Icon name="circle-dot" /><span>{{ t('rec.mine') }}</span></button>
             <button v-if="player.station && player.state === 'idle'" class="chip" @click="play()"><Icon name="history" /><span>{{ t('chips.resume') }}</span></button>
             <button v-if="player.station && player.state !== 'idle'" class="chip live" @click="show(player.station.source)"><Icon name="audio-lines" /><span>{{ t('chips.live', { name: player.station.name }) }}</span></button>
             <button v-for="o in library.shared" :key="o.id" class="chip shared-chip" :class="{ on: view === sharedView(o.id) }" @click="show(sharedView(o.id))"><Icon name="share-2" /><span>{{ o.username }}</span></button>
             <button v-for="(s, i) in library.sources" :key="s.id" class="chip source" :class="{ extra: i >= 5, on: view === s.id }" @click="show(s.id)"><Icon :name="sourceIcon(s)" /><span>{{ s.name }}</span></button>
+            <FilterMenu :sources="library.sources" :shared="library.shared" :groups="groups" :view="view" :group="group" @show="show" @group="group = $event" />
           </div>
         </div>
 
@@ -424,7 +449,7 @@ const hideImage = (e: Event) => ((e.target as HTMLElement).style.display = 'none
       </main>
     </div>
 
-    <PlayerBar :favorite="!!player.station && favorites.includes(player.station.id)" @prev="step(-1)" @next="step(1)" @favorite="player.station && toggleFavorite(player.station)" @info="details = player.station" />
+    <PlayerBar :favorite="!!player.station && favorites.includes(player.station.id)" @prev="step(-1)" @next="step(1)" @favorite="player.station && toggleFavorite(player.station)" @info="details = player.station" :can-record="recordings.available" :recording="!!running" @record="recordButton" />
 
     <nav class="tabbar" :aria-label="t('nav.sources')">
       <button :class="{ on: view === 'all' && !searching }" @click="searching = false; query = ''; show('all')"><Icon name="radio" />{{ t('nav.all') }}</button>
@@ -438,7 +463,8 @@ const hideImage = (e: Event) => ((e.target as HTMLElement).style.display = 'none
     <PasswordForm @done="changing = false" />
   </Modal>
   <InfoDialog v-if="details" :station="details" :playlist="library.sources.find((s) => s.id === details!.source)?.name ?? ''" @close="details = null" />
+  <RecordDialog v-if="toRecord" :station="toRecord" :user="user" @close="toRecord = null" />
   <ShareDialog v-if="sharing" @close="sharing = false" />
-  <SettingsDialog v-if="settings" @close="settings = false" />
+  <SettingsDialog v-if="settings" :user="user" @close="settings = false" />
   <AddDialog v-if="adding" :folders="folders" :folder="current?.type === 'folder' ? current.id : ''" @close="adding = false" @added="added" />
 </template>

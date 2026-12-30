@@ -5,8 +5,8 @@ import { t } from '../i18n'
 import Icon from './Icon.vue'
 import Marquee from './Marquee.vue'
 
-defineProps<{ favorite: boolean }>()
-defineEmits<{ prev: []; next: []; favorite: []; info: [] }>()
+defineProps<{ favorite: boolean; canRecord: boolean; recording: boolean }>()
+defineEmits<{ prev: []; next: []; favorite: []; info: []; record: [] }>()
 
 const status = computed(() => ({
   idle: t(player.message || 'player.stopped'),
@@ -46,6 +46,9 @@ const bars = Array.from({ length: 56 }, (_, i) => ({
       </button>
       <button v-if="player.station" class="icon info-button" :aria-label="t('info.title')" :title="t('info.title')" @click="$emit('info')">
         <Icon name="info" />
+      </button>
+      <button v-if="recording || (canRecord && player.station)" class="icon record" :class="{ on: recording }" :aria-label="t(recording ? 'rec.stop' : 'rec.record')" :title="t(recording ? 'rec.stop' : 'rec.record')" @click="$emit('record')">
+        <Icon :name="recording ? 'square' : 'circle-dot'" :filled="recording" />
       </button>
     </div>
     <div class="transport">
