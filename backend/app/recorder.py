@@ -1,4 +1,4 @@
-"""Server-side recording of streams to Ogg Opus.
+"""Server-side recording of streams to Ogg Opus or MP3.
 
 The stream is downloaded here (every address goes through the SSRF check) and piped into
 ffmpeg, which is only allowed to read that pipe and never opens network connections itself.
@@ -14,12 +14,17 @@ import httpx
 
 from .config import Settings
 from .db import Database
-from .net import FetchError, fetch_bytes, open_url
+from .net import PUBLIC_ONLY, FetchError, fetch_bytes, open_url
 from .playlist import decode
 from .schedule import occurrence
 
 log = logging.getLogger("uvicorn.error")
 BITRATES = (32, 64, 96, 128)
+# format -> file extension, MIME type, ffmpeg output options
+FORMATS = {
+    "opus": ("ogg", "audio/ogg", ("-c:a", "libopus", "-f", "ogg")),
+    "mp3": ("mp3", "audio/mpeg", ("-c:a", "libmp3lame", "-f", "mp3")),
+}
 RETRY_SECONDS = 3
 
 
@@ -42,13 +47,13 @@ class Recorder:
         self.wake = asyncio.Event()
         self.scheduler: asyncio.Task | None = None
 
-    def path(self, recording_id: int) -> Path:
-        return self.folder / f"{recording_id}.ogg"
+    def path(self, row: dict) -> Path:
+        return self.folder / f"{row['id']}.{FORMATS[row['format']][0]}"
 
     def start(self) -> None:
         # Whatever was running when the server went down keeps the part already written.
         for row in self.db.recordings(status="recording"):
-            self._finish(row["id"], 0)
+            self._finish(row, 0)
         self.scheduler = asyncio.create_task(self._schedule())
 
     async def close(self) -> None:
@@ -66,7 +71,8 @@ class Recorder:
 
     async def remove(self, recording_id: int) -> None:
         await self.stop(recording_id)
-        self.path(recording_id).unlink(missing_ok=True)
+        if row := self.db.recording(recording_id):
+            self.path(row).unlink(missing_ok=True)
         self.db.delete_recording(recording_id)
 
     async def _schedule(self) -> None:
@@ -119,7 +125,7 @@ class Recorder:
         start = occurrence(row["repeat_days"], row["repeat_time"], row["timezone"], after)
         self.db.create_recording(
             row["user_id"], row["station_id"], row["station_name"], row["url"], start, row["duration"],
-            row["bitrate"], row["repeat_days"], row["repeat_time"], row["timezone"],
+            row["bitrate"], row["repeat_days"], row["repeat_time"], row["timezone"], row["restricted"], row["format"],
         )
         self.db.update_recording(row["id"], repeat_days="")
 
@@ -127,18 +133,18 @@ class Recorder:
         limit = int(time.time()) - self.cfg.record_keep_days * 86400
         for row in self.db.recordings():
             if row["status"] in ("done", "failed") and row["ended"] < limit:
-                self.path(row["id"]).unlink(missing_ok=True)
+                self.path(row).unlink(missing_ok=True)
                 self.db.delete_recording(row["id"])
-        known = {f"{row['id']}.ogg" for row in self.db.recordings()}
-        for file in self.folder.glob("*.ogg"):  # files of deleted users
+        known = {self.path(row).name for row in self.db.recordings()}
+        for file in self.folder.iterdir():  # files of deleted users
             if file.name not in known:
                 file.unlink(missing_ok=True)
 
     def _fail(self, recording_id: int, code: str) -> None:
         self.db.update_recording(recording_id, status="failed", error=code, ended=int(time.time()), size=0)
 
-    def _finish(self, recording_id: int, seconds: int) -> None:
-        file = self.path(recording_id)
+    def _finish(self, row: dict, seconds: int) -> None:
+        recording_id, file = row["id"], self.path(row)
         size = file.stat().st_size if file.exists() else 0
         if size < 1000:
             file.unlink(missing_ok=True)
@@ -148,14 +154,15 @@ class Recorder:
 
     async def _record(self, row: dict) -> None:
         recording_id = row["id"]
+        PUBLIC_ONLY.set(bool(row["restricted"]))  # this task only
         started = time.monotonic()
         seconds = max(1, row["start_at"] + row["duration"] - int(time.time()))
         process = None
         try:
             process = await asyncio.create_subprocess_exec(
                 self.ffmpeg, "-hide_banner", "-loglevel", "quiet", "-protocol_whitelist", "pipe,fd",
-                "-i", "pipe:0", "-vn", "-ac", "2", "-c:a", "libopus", "-b:a", f"{row['bitrate']}k",
-                "-t", str(seconds), "-f", "ogg", "-y", str(self.path(recording_id)),
+                "-i", "pipe:0", "-vn", "-ac", "2", "-b:a", f"{row['bitrate']}k", "-t", str(seconds),
+                *FORMATS[row["format"]][2], "-y", str(self.path(row)),
                 stdin=asyncio.subprocess.PIPE,
             )
             feeder = asyncio.create_task(self._feed(row["url"], process.stdin))
@@ -171,7 +178,7 @@ class Recorder:
             except TimeoutError:
                 process.kill()
                 await exited
-            self._finish(recording_id, int(time.monotonic() - started))
+            self._finish(row, int(time.monotonic() - started))
         except Exception:
             log.exception("Recording %s failed", recording_id)
             self._fail(recording_id, "record_failed")

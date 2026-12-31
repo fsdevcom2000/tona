@@ -35,7 +35,8 @@ class Language(BaseModel):
 
 
 class RecordingSettings(BaseModel):
-    bitrate: Literal[32, 64, 96, 128]
+    bitrate: Literal[32, 64, 96, 128] | None = None
+    format: Literal["opus", "mp3"] | None = None
 
 
 class NewUser(BaseModel):
@@ -116,7 +117,7 @@ def admin(user: dict = Depends(active_user)) -> dict:
 def profile(user: dict) -> dict:
     return {
         "id": user["id"], "username": user["username"], "role": user["role"],
-        "active": bool(user["active"]), "mustChange": bool(user["must_change"]), "lastLogin": user["last_login"], "language": user["language"], "recordBitrate": user["record_bitrate"],
+        "active": bool(user["active"]), "mustChange": bool(user["must_change"]), "lastLogin": user["last_login"], "language": user["language"], "recordBitrate": user["record_bitrate"], "recordFormat": user["record_format"],
     }
 
 
@@ -187,7 +188,10 @@ def build_router(cfg: Settings) -> APIRouter:
 
     @router.put("/auth/recording", status_code=204)
     async def set_recording(body: RecordingSettings, request: Request, user: dict = Depends(active_user)):
-        request.app.state.db.update_user(user["id"], record_bitrate=body.bitrate)
+        if body.bitrate:
+            request.app.state.db.update_user(user["id"], record_bitrate=body.bitrate)
+        if body.format:
+            request.app.state.db.update_user(user["id"], record_format=body.format)
 
     @router.get("/users", dependencies=[Depends(admin)])
     async def users(request: Request):
@@ -230,5 +234,8 @@ def build_router(cfg: Settings) -> APIRouter:
     async def delete_user(user_id: int, request: Request, me: dict = Depends(admin)):
         other_user(request, user_id, me)
         request.app.state.db.delete_user(user_id)
+        store = request.app.state.store
+        for source in [s for s in store.sources if s.get("owner") == user_id]:
+            store.remove(source["id"])
 
     return router

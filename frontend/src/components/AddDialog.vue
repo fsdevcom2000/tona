@@ -4,13 +4,15 @@ import { api, type NewSource, type Source } from '../api'
 import { t } from '../i18n'
 import Modal from './Modal.vue'
 
-const props = defineProps<{ folders: Source[]; folder: string }>()
+const props = defineProps<{ folders: Source[]; folder: string; canShare: boolean }>()
 const emit = defineEmits<{ close: []; added: [source: Source] }>()
 const modal = ref<InstanceType<typeof Modal>>()
 const form = reactive<NewSource>({
   type: props.folder ? 'stream' : 'playlist', name: '', url: '', content: '', folder: props.folder,
 })
 const fileName = ref('')
+// Editors choose between a common playlist and a personal one.
+const shared = ref(props.canShare)
 const error = ref('')
 const busy = ref(false)
 
@@ -37,6 +39,7 @@ async function submit() {
   try {
     emit('added', await api.add({
       ...form,
+      shared: props.canShare && shared.value,
       url: form.type === 'folder' ? '' : form.url,
       content: form.type === 'playlist' ? form.content : '',
     }))
@@ -75,6 +78,8 @@ async function submit() {
         {{ t(form.type === 'folder' ? 'add.folderName' : 'add.name') }}
         <input v-model="form.name" maxlength="100">
       </label>
+      <label v-if="canShare && !(form.type === 'stream' && form.folder)" class="check"><input v-model="shared" type="checkbox">{{ t('add.shared') }}</label>
+      <p v-else-if="!canShare" class="note">{{ t('add.personal') }}</p>
       <p v-if="error" class="error" role="alert">{{ error }}</p>
       <div class="actions">
         <button type="button" class="button" @click="modal?.close()">{{ t('common.cancel') }}</button>

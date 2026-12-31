@@ -27,8 +27,17 @@ if (audioSession) audioSession.type = 'playback'
 
 export const canAirPlay = 'webkitShowPlaybackTargetPicker' in HTMLMediaElement.prototype // Safari only
 
+// The sleep timer listens to the playback clock and lowers the sound at the end.
+export const onProgress = new Set<() => void>()
+let fade = 1
+export function setFade(factor: number) {
+  fade = factor
+  audio.volume = player.volume * fade
+}
+
 function createAudio(): HTMLAudioElement {
   const el = new Audio()
+  el.addEventListener('timeupdate', () => onProgress.forEach((listener) => listener()))
   if (canAirPlay) document.body.append(el)
   return el
 }
@@ -92,7 +101,7 @@ async function connect() {
   const el = audio
   listeners = new AbortController()
   const options = { signal: listeners.signal }
-  el.volume = player.volume
+  el.volume = player.volume * fade
   player.state = player.attempt ? 'retrying' : 'connecting'
   player.message = ''
 
@@ -168,7 +177,7 @@ export function stop() {
 
 export const toggle = () => (player.state === 'idle' || player.state === 'error' ? play() : stop())
 
-watch(() => player.volume, (v) => { audio.volume = v; save('volume', v) })
+watch(() => player.volume, (v) => { audio.volume = v * fade; save('volume', v) })
 watch(() => [player.state, player.station?.id], () => {
   clearInterval(titleTimer)
   if (player.state !== 'playing') return

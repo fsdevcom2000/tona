@@ -20,6 +20,8 @@ class Settings:
     record_quota_mb: int = field(default_factory=lambda: int(os.getenv("RECORD_QUOTA_MB", "1024")))
     record_keep_days: int = field(default_factory=lambda: max(1, int(os.getenv("RECORD_KEEP_DAYS", "7"))))
     record_max_concurrent: int = field(default_factory=lambda: max(1, int(os.getenv("RECORD_MAX_CONCURRENT", "4"))))
+    user_max_playlists: int = field(default_factory=lambda: int(os.getenv("USER_MAX_PLAYLISTS", "20")))
+    user_max_stations: int = field(default_factory=lambda: int(os.getenv("USER_MAX_STATIONS", "5000")))
     cookie_secure: bool = field(default_factory=lambda: _flag("COOKIE_SECURE"))
     proxy_streams: bool = field(default_factory=lambda: _flag("PROXY_STREAMS", "true"))
     allow_loopback: bool = field(default_factory=lambda: _flag("ALLOW_LOOPBACK"))

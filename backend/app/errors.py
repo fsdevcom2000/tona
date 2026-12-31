@@ -39,6 +39,8 @@ MESSAGES = {
     "same_password": "The new password must be different",
     "user_exists": "This user already exists",
     "user_not_found": "User not found",
+    "too_many_sources": "You already have the maximum number of playlists and streams ({limit})",
+    "too_many_stations": "Your playlists can hold up to {limit} stations in total",
     "record_unavailable": "Recording is not available on this server",
     "record_overlap": "You already have a recording at this time",
     "record_busy": "The server is busy with other recordings. Try later",

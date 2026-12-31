@@ -3,7 +3,7 @@ import re
 from urllib.parse import urljoin, urlsplit
 
 ATTR_RE = re.compile(r'([\w-]+)="([^"]*)"')
-MAX_STATIONS = 2000
+MAX_STATIONS = 2000  # per playlist; the store cuts the rest and reports how many
 
 
 def decode(data: bytes) -> str:
@@ -48,7 +48,7 @@ def _parse_pls(lines: list[str], base: str) -> list[dict]:
 def parse(text: str, base: str = "") -> list[dict]:
     lines = [line.strip() for line in text.splitlines()]
     if any(line.lower() == "[playlist]" for line in lines):
-        return _parse_pls(lines, base)[:MAX_STATIONS]
+        return _parse_pls(lines, base)
     # An HLS manifest is a single stream, not a list of stations.
     if any(line.startswith(("#EXT-X-TARGETDURATION", "#EXT-X-STREAM-INF")) for line in lines):
         return [_station(base)] if base else []
@@ -68,4 +68,4 @@ def parse(text: str, base: str = "") -> list[dict]:
                 logo = _absolute(info["logo"], base) if info.get("logo") else None
                 stations.append(_station(url, info.get("name", ""), logo or "", info.get("group") or group))
             info = {}
-    return stations[:MAX_STATIONS]
+    return stations

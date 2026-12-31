@@ -14,13 +14,13 @@ from fastapi.responses import JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import auth, icy, playlist, recordings, stream_info
+from . import access, auth, icy, playlist, recordings, stream_info
 from .config import Settings
 from .db import Database
 from .errors import AppError, FetchError
 from .recorder import Recorder
-from .net import USER_AGENT, check_url, fetch_bytes, open_url
-from .store import Store
+from .net import PUBLIC_ONLY, check_url, fetch_bytes, make_client, open_url
+from .store import Store, dedupe
 
 log = logging.getLogger("tona")
 MAX_BODY = 5_000_000
@@ -51,12 +51,13 @@ class NewSource(BaseModel):
     url: str = Field("", max_length=2000)
     content: str = Field("", max_length=MAX_PLAYLIST)  # uploaded playlist file
     folder: str = Field("", max_length=32)  # where to put a stream
+    shared: bool | None = None  # visible to everyone; by default yes for editors, never for listeners
 
 
 def public(source: dict) -> dict:
     """Source without its stations; rev changes whenever the list does."""
     stations = source["stations"]
-    summary = {k: v for k, v in source.items() if k not in ("stations", "updated")}
+    summary = {k: v for k, v in source.items() if k not in ("stations", "updated", "owner")}
     rev = hashlib.sha1(json.dumps(stations, sort_keys=True).encode()).hexdigest()[:12]
     return {**summary, "count": len(stations), "rev": rev}
 
@@ -75,14 +76,24 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise FetchError("empty_playlist")
         return stations
 
+    def check_station_limit(owner: int, adding: int, replacing: str = "") -> None:
+        held = sum(len(s["stations"]) for s in app.state.store.sources if s.get("owner") == owner and s["id"] != replacing)
+        if held + adding > cfg.user_max_stations:
+            raise AppError("too_many_stations", 409, limit=cfg.user_max_stations)
+
     async def refresh(source: dict) -> None:
         store: Store = app.state.store
+        token = PUBLIC_ONLY.set(access.restricted(source, app.state.db))
         try:
             stations = await load_playlist(source["url"])
-        except FetchError as exc:
+            if source.get("owner") is not None:
+                check_station_limit(source["owner"], min(len(dedupe(stations)), playlist.MAX_STATIONS), source["id"])
+        except AppError as exc:
             source["error"] = exc.info()  # the last good list stays
         else:
             store.set_stations(source, stations)
+        finally:
+            PUBLIC_ONLY.reset(token)
         if store.get(source["id"]) is source:  # not deleted meanwhile
             store.save()
 
@@ -103,14 +114,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         auth.bootstrap(app.state.db, cfg)
         app.state.titles = {}
         app.state.logos = {}
-        app.state.http = httpx.AsyncClient(
-            timeout=httpx.Timeout(10, read=30),
-            headers={"User-Agent": USER_AGENT},
-            limits=httpx.Limits(max_connections=200),
-        )
+        app.state.http = make_client(cfg.allow_loopback, timeout=httpx.Timeout(10, read=30))
         if store.is_new and cfg.default_playlist_url:
             source = store.add("playlist", "My radio", cfg.default_playlist_url, [])
             source["error"] = AppError("not_loaded").info()
+        known = {u["id"] for u in app.state.db.users()}
+        for source in list(store.sources):  # left over from deleted users
+            if source.get("owner") is not None and source["owner"] not in known:
+                store.remove(source["id"])
         app.state.cfg = cfg
         recorder = app.state.recorder = Recorder(cfg, app.state.db, app.state.http)
         recorder.start()
@@ -123,8 +134,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     app = FastAPI(title="Tona", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     api = APIRouter(prefix="/api", dependencies=[Depends(auth.csrf)])
-    signed_in = [Depends(auth.active_user)]
-    can_edit = [Depends(auth.editor)]
 
     @app.middleware("http")
     async def security(request: Request, call_next):
@@ -140,17 +149,29 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             response.headers.setdefault("Cache-Control", "no-store")
         return response
 
-    def station(station_id: str) -> dict:
-        found = app.state.store.index.get(station_id)
-        if not found:
-            raise AppError("station_not_found", 404)
+    def station_for(station_id: str, user: dict) -> tuple[dict, dict]:
+        """The station, and from here on the address rules of its source apply to this request."""
+        station, source = access.station_for(app.state.store, app.state.db, station_id, user)
+        PUBLIC_ONLY.set(access.restricted(source, app.state.db))
+        return station, source
+
+    def source_for(source_id: str, user: dict, edit: bool = False) -> dict:
+        found = app.state.store.get(source_id)
+        if not found or not access.can_see(found, user):
+            raise AppError("source_not_found", 404)
+        if edit and not access.can_edit(found, user):
+            raise AppError("forbidden", 403)
         return found
 
-    def source_or_404(source_id: str) -> dict:
-        found = app.state.store.get(source_id)
-        if not found:
-            raise AppError("source_not_found", 404)
-        return found
+    def describe(source: dict, user: dict, hidden: set[str]) -> dict:
+        """Only who may change a source gets its link and the details of its errors."""
+        editable = access.can_edit(source, user)
+        summary = public(source)
+        if not editable:
+            summary["url"] = ""
+            summary["error"] = {"code": "fetch_failed", "params": {}} if summary["error"] else ""
+        mine = source.get("owner") == user["id"]
+        return {**summary, "mine": mine, "editable": editable, "hidden": not mine and source["id"] in hidden}
 
     @app.exception_handler(AppError)
     async def app_error(_: Request, exc: AppError):
@@ -166,20 +187,19 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @api.get("/library")
     async def library(user: dict = Depends(auth.active_user)):
+        hidden = app.state.db.hidden_sources(user["id"])
         return {
             "readOnly": user["role"] == "listener",
             "proxy": cfg.proxy_streams,
-            "sources": [visible(public(s), user) for s in app.state.store.sources],
+            "sources": [
+                describe(s, user, hidden) for s in app.state.store.sources if access.can_see(s, user)
+            ],
             "favorites": app.state.db.favorites(user["id"]),
             "shared": visible_shares(user["id"]),
+            "hiddenShares": [
+                o for o in app.state.db.shared_with(user["id"]) if o["id"] in app.state.db.hidden_shares(user["id"])
+            ],
         }
-
-    def visible(summary: dict, user: dict) -> dict:
-        """Listeners never get playlist links (they may carry a token) or the server name inside errors."""
-        if user["role"] != "listener":
-            return summary
-        error = summary["error"]
-        return {**summary, "url": "", "error": {"code": "fetch_failed", "params": {}} if error else ""}
 
     def visible_shares(viewer_id: int) -> list[dict]:
         hidden = app.state.db.hidden_shares(viewer_id)
@@ -207,6 +227,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def set_shares(body: Shares, user: dict = Depends(auth.active_user)):
         app.state.db.set_shares(user["id"], body.everyone, body.users)
 
+    @api.put("/shares/hidden/{owner_id}", status_code=204)
+    async def hide_shared(owner_id: int, user: dict = Depends(auth.active_user)):
+        shared_favorites(owner_id, user)  # only what is really shared with this user
+        app.state.db.hide_share(user["id"], owner_id)
+
+    @api.delete("/shares/hidden/{owner_id}", status_code=204)
+    async def show_shared(owner_id: int, user: dict = Depends(auth.active_user)):
+        app.state.db.unhide_share(user["id"], owner_id)
+
     @api.post("/favorites/copy/{owner_id}", status_code=204)
     async def copy_favorites(owner_id: int, user: dict = Depends(auth.active_user)):
         for station_id in shared_favorites(owner_id, user):
@@ -229,7 +258,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         limit: int = Query(100, ge=1, le=500),
         user: dict = Depends(auth.active_user),
     ):
-        sources = [source_or_404(source)] if source else app.state.store.sources
+        everything = app.state.store.sources
+        if source:
+            sources = [source_for(source, user)]
+        elif favorites_of:  # includes the owner's personal stations that are among the favorites
+            sources = everything
+        else:  # hidden playlists stay out of "all stations", but favorites are kept
+            hidden = set() if favorites else app.state.db.hidden_sources(user["id"])
+            sources = [s for s in everything if access.can_see(s, user) and (s.get("owner") or s["id"] not in hidden)]
         rows = [(s, src["id"]) for src in sources for s in src["stations"]]
         if favorites:
             saved = set(app.state.db.favorites(user["id"]))
@@ -248,31 +284,55 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         items = [public_station(s, source_id) for s, source_id in rows[offset:offset + limit]]
         return {**result, "total": len(rows), "items": items}
 
-    @api.get("/stations/{station_id}", dependencies=signed_in)
-    async def one_station(station_id: str):
-        found = station(station_id)
-        owner = next(s["id"] for s in app.state.store.sources if any(x["id"] == station_id for x in s["stations"]))
-        return public_station(found, owner)
+    @api.get("/stations/{station_id}")
+    async def one_station(station_id: str, user: dict = Depends(auth.active_user)):
+        station, source = station_for(station_id, user)
+        return public_station(station, source["id"])
 
     @api.put("/favorites/{station_id}", status_code=204)
     async def add_favorite(station_id: str, user: dict = Depends(auth.active_user)):
-        station(station_id)  # only existing stations can be saved
+        station_for(station_id, user)  # only stations this user can see
         app.state.db.set_favorite(user["id"], station_id, True)
 
     @api.delete("/favorites/{station_id}", status_code=204)
     async def remove_favorite(station_id: str, user: dict = Depends(auth.active_user)):
         app.state.db.set_favorite(user["id"], station_id, False)
 
-    @api.post("/sources", status_code=201, dependencies=can_edit)
-    async def add_source(body: NewSource):
+    @api.post("/sources", status_code=201)
+    async def add_source(body: NewSource, user: dict = Depends(auth.active_user)):
         url, name = body.url.strip(), body.name.strip()
         store: Store = app.state.store
+
+        def owner_of_new() -> int | None:
+            common = access.is_editor(user) if body.shared is None else body.shared
+            if common and not access.is_editor(user):
+                raise AppError("forbidden", 403)
+            return None if common else user["id"]
+
+        def check_count(owner: int | None) -> None:
+            mine = sum(1 for s in store.sources if s.get("owner") == owner)
+            if owner is not None and mine >= cfg.user_max_playlists:
+                raise AppError("too_many_sources", 409, limit=cfg.user_max_playlists)
+
+        def target_folder() -> dict:
+            folder = source_for(body.folder, user, edit=True)
+            if folder["type"] != "folder":
+                raise AppError("not_folder", 400)
+            return folder
+
+        into_folder = body.type == "stream" and bool(body.folder)
+        owner = target_folder().get("owner") if into_folder else owner_of_new()
+        if not into_folder:
+            check_count(owner)  # before any network work
+        PUBLIC_ONLY.set(not access.is_editor(user))
+
         if body.type == "folder":
             if not name:
                 raise AppError("folder_name_required", 422)
-            if any(s["type"] == "folder" and s["name"].casefold() == name.casefold() for s in store.sources):
+            if any(s["type"] == "folder" and s.get("owner") == owner and s["name"].casefold() == name.casefold()
+                   for s in store.sources):
                 raise AppError("folder_exists", 409)
-            return public(store.add("folder", name, "", []))
+            return describe(store.add("folder", name, "", [], owner), user, set())
         if body.type == "stream":
             await check_url(url, cfg.allow_loopback)
             if urlsplit(url).path.lower().endswith((".m3u", ".pls")):
@@ -290,68 +350,81 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         else:
             stations = await load_playlist(url)
             name = name or urlsplit(url).path.rsplit("/", 1)[-1] or urlsplit(url).hostname
-        if body.type == "stream" and body.folder:
-            folder = source_or_404(body.folder)  # looked up after all network waits
-            if folder["type"] != "folder":
-                raise AppError("not_folder", 400)
+        # Everything below runs without waiting, so the limits cannot be raced past.
+        if owner is not None:
+            check_station_limit(owner, min(len(dedupe(stations)), playlist.MAX_STATIONS))
+        if into_folder:
+            folder = target_folder()  # it may have been deleted during the network waits
             store.add_station(folder, stations[0])
-            return public(folder)
-        return public(store.add(body.type, name, url, stations))
+            return describe(folder, user, set())
+        check_count(owner)
+        return describe(store.add(body.type, name, url, stations, owner), user, set())
 
-    @api.delete("/sources/{source_id}/stations/{station_id}", status_code=204, dependencies=can_edit)
-    async def delete_station(source_id: str, station_id: str):
-        source = source_or_404(source_id)
+    @api.delete("/sources/{source_id}/stations/{station_id}", status_code=204)
+    async def delete_station(source_id: str, station_id: str, user: dict = Depends(auth.active_user)):
+        source = source_for(source_id, user, edit=True)
         if source["type"] != "folder":
             raise AppError("folder_only_delete", 400)
         app.state.store.remove_station(source, station_id)
 
-    @api.post("/sources/{source_id}/refresh", dependencies=can_edit)
-    async def refresh_source(source_id: str):
-        source = source_or_404(source_id)
+    @api.post("/sources/{source_id}/refresh")
+    async def refresh_source(source_id: str, user: dict = Depends(auth.active_user)):
+        source = source_for(source_id, user, edit=True)
         if source["type"] != "playlist" or not source["url"]:
             raise AppError("cannot_refresh", 400)
         await refresh(source)
-        return public(source)
+        return describe(source, user, set())
 
-    @api.delete("/sources/{source_id}", status_code=204, dependencies=can_edit)
-    async def delete_source(source_id: str):
-        source_or_404(source_id)
+    @api.delete("/sources/{source_id}", status_code=204)
+    async def delete_source(source_id: str, user: dict = Depends(auth.active_user)):
+        source_for(source_id, user, edit=True)
         app.state.store.remove(source_id)
 
-    @api.get("/stations/{station_id}/title", dependencies=signed_in)
-    async def title(station_id: str):
-        url = station(station_id)["url"]
-        cached_at, task = app.state.titles.get(url, (0, None))
+    @api.put("/sources/{source_id}/hidden", status_code=204)
+    async def hide_source(source_id: str, user: dict = Depends(auth.active_user)):
+        source_for(source_id, user)
+        app.state.db.set_source_hidden(user["id"], source_id, True)
+
+    @api.delete("/sources/{source_id}/hidden", status_code=204)
+    async def show_source(source_id: str, user: dict = Depends(auth.active_user)):
+        app.state.db.set_source_hidden(user["id"], source_id, False)
+
+    @api.get("/stations/{station_id}/title")
+    async def title(station_id: str, user: dict = Depends(auth.active_user)):
+        url = station_for(station_id, user)[0]["url"]
+        key = (url, PUBLIC_ONLY.get())
+        cached_at, task = app.state.titles.get(key, (0, None))
         if task is None or time.monotonic() - cached_at > 10:  # one upstream request for all listeners
             task = asyncio.create_task(icy.read_title(app.state.http, url, cfg.allow_loopback))
-            app.state.titles[url] = (time.monotonic(), task)
+            app.state.titles[key] = (time.monotonic(), task)
         return {"title": await asyncio.shield(task)}
 
-    @api.get("/stations/{station_id}/info", dependencies=signed_in)
-    async def info(station_id: str):
-        return await stream_info.read_info(app.state.http, station(station_id)["url"], cfg.allow_loopback)
+    @api.get("/stations/{station_id}/info")
+    async def info(station_id: str, user: dict = Depends(auth.active_user)):
+        url = station_for(station_id, user)[0]["url"]
+        return await stream_info.read_info(app.state.http, url, cfg.allow_loopback)
 
-    @api.get("/stations/{station_id}/logo", dependencies=signed_in)
-    async def logo(station_id: str):
-        url = station(station_id)["logo"]
+    @api.get("/stations/{station_id}/logo")
+    async def logo(station_id: str, user: dict = Depends(auth.active_user)):
+        url = station_for(station_id, user)[0]["logo"]
         if not url:
             raise AppError("station_not_found", 404)
-        cache = app.state.logos
-        if url not in cache:
+        cache, key = app.state.logos, (url, PUBLIC_ONLY.get())
+        if key not in cache:
             data, content_type = await fetch_bytes(app.state.http, url, cfg.allow_loopback, MAX_LOGO)
             content_type = content_type.split(";")[0].strip().lower()
             if content_type not in LOGO_TYPES:
                 raise AppError("not_image", 415)
             if len(cache) >= 200:
                 cache.pop(next(iter(cache)))
-            cache[url] = (data, content_type)
-        data, content_type = cache[url]
+            cache[key] = (data, content_type)
+        data, content_type = cache[key]
         headers = {"Cache-Control": "private, max-age=86400", "X-Content-Type-Options": "nosniff"}
         return Response(data, media_type=content_type, headers=headers)
 
-    @api.get("/stations/{station_id}/stream", dependencies=signed_in)
-    async def stream(station_id: str, request: Request):
-        url = station(station_id)["url"]
+    @api.get("/stations/{station_id}/stream")
+    async def stream(station_id: str, request: Request, user: dict = Depends(auth.active_user)):
+        url = station_for(station_id, user)[0]["url"]
         if not cfg.proxy_streams:
             raise AppError("proxy_disabled", 403)
         context = open_url(app.state.http, url, cfg.allow_loopback)

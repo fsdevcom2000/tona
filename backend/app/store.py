@@ -8,6 +8,7 @@ from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
 
 from .errors import AppError
+from .playlist import MAX_STATIONS
 
 
 def station_id(source_id: str, url: str) -> str:
@@ -51,6 +52,7 @@ class Store:
 
     def _reindex(self) -> None:
         self.index = {s["id"]: s for source in self.sources for s in source["stations"]}
+        self.owner = {s["id"]: source for source in self.sources for s in source["stations"]}
 
     def save(self) -> None:
         self._reindex()
@@ -61,8 +63,9 @@ class Store:
     def get(self, source_id: str) -> dict | None:
         return next((s for s in self.sources if s["id"] == source_id), None)
 
-    def add(self, kind: str, name: str, url: str, stations: list[dict]) -> dict:
-        source = {"id": uuid.uuid4().hex[:12], "type": kind, "name": name, "url": url, "error": "", "stations": []}
+    def add(self, kind: str, name: str, url: str, stations: list[dict], owner: int | None = None) -> dict:
+        source = {"id": uuid.uuid4().hex[:12], "type": kind, "name": name, "url": url, "error": "", "stations": [],
+                  "owner": owner}
         self.set_stations(source, stations)
         self.sources.append(source)
         self.save()
@@ -71,6 +74,8 @@ class Store:
     def set_stations(self, source: dict, stations: list[dict]) -> None:
         unique = dedupe(stations)
         source["duplicates"] = len(stations) - len(unique)
+        source["truncated"] = max(0, len(unique) - MAX_STATIONS)
+        unique = unique[:MAX_STATIONS]
         source["stations"] = [{**s, "id": station_id(source["id"], s["url"])} for s in unique]
         source["updated"] = int(time.time())
         source["error"] = ""

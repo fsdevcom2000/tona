@@ -9,7 +9,7 @@ import Icon from './Icon.vue'
 
 const error = ref('')
 const listening = ref<number | null>(null)
-const canPlay = !!new Audio().canPlayType('audio/ogg; codecs=opus')
+const canPlayOpus = !!new Audio().canPlayType('audio/ogg; codecs=opus')
 const usage = computed(() => t('rec.usage', {
   used: Math.round(recordings.used / 1e6), quota: Math.round(recordings.quota / 1e6), days: recordings.keepDays,
 }))
@@ -21,7 +21,7 @@ async function run(action: () => Promise<unknown>) {
 }
 
 function listen(r: Recording) {
-  if (!canPlay) { error.value = t('rec.cannotPlay'); return }
+  if (r.format === 'opus' && !canPlayOpus) { error.value = t('rec.cannotPlay'); return }
   stopRadio()
   listening.value = listening.value === r.id ? null : r.id
 }
@@ -37,7 +37,7 @@ const clock = (s: number) => [Math.floor(s / 3600), Math.floor(s / 60) % 60, s %
 const details = (r: Recording) => [
   when(r.startAt),
   clock(r.status === 'done' ? r.length : r.duration),
-  `${r.bitrate} kbit/s`,
+  `${r.format === 'mp3' ? 'MP3' : 'Opus'} ${r.bitrate} kbit/s`,
   r.size ? `${(r.size / 1e6).toFixed(1)} MB` : '',
 ].filter(Boolean).join(' • ')
 

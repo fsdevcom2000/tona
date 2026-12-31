@@ -11,6 +11,9 @@ import ShareDialog from './components/ShareDialog.vue'
 import InfoDialog from './components/InfoDialog.vue'
 import FilterMenu from './components/FilterMenu.vue'
 import { cleanGroup } from './format'
+import SleepButton from './components/SleepButton.vue'
+import SleepDialog from './components/SleepDialog.vue'
+import { cancelSleep } from './sleep'
 import RecordDialog from './components/RecordDialog.vue'
 import RecordingsPanel from './components/RecordingsPanel.vue'
 import { planned, recordings, reloadRecordings, running } from './recordings'
@@ -28,6 +31,7 @@ const settings = ref(false)
 const sharing = ref(false)
 const details = ref<Station | null>(null)
 const toRecord = ref<Station | null>(null)
+const sleeping = ref(false)
 
 // The record button stops the running recording, otherwise it opens the dialog.
 async function recordButton() {
@@ -37,7 +41,7 @@ async function recordButton() {
 }
 let recordTimer: number
 const changing = ref(false)
-const library = ref<Library>({ readOnly: true, proxy: false, sources: [], favorites: [], shared: [] })
+const library = ref<Library>({ readOnly: true, proxy: false, sources: [], favorites: [], shared: [], hiddenShares: [] })
 const view = ref(load('view', 'all'))
 const query = ref('')
 const PAGE = 100
@@ -51,9 +55,14 @@ const loading = ref(true)
 const busy = ref(false)
 const error = ref('')
 
-const count = computed(() => library.value.sources.reduce((sum, s) => sum + s.count, 0))
-const current = computed(() => library.value.sources.find((s) => s.id === view.value))
-const folders = computed(() => library.value.sources.filter((s) => s.type === 'folder'))
+// Common playlists hidden by this user appear only in Settings.
+const listed = computed(() => library.value.sources.filter((s) => !s.hidden))
+const mine = computed(() => listed.value.filter((s) => s.mine))
+const common = computed(() => listed.value.filter((s) => !s.mine))
+const hiddenSources = computed(() => library.value.sources.filter((s) => s.hidden))
+const count = computed(() => listed.value.reduce((sum, s) => sum + s.count, 0))
+const current = computed(() => listed.value.find((s) => s.id === view.value))
+const folders = computed(() => listed.value.filter((s) => s.type === 'folder' && s.editable))
 const sharedView = (id: number) => `shared:${id}`
 const owner = computed(() => library.value.shared.find((o) => sharedView(o.id) === view.value))
 
@@ -85,6 +94,23 @@ const collapsed = ref(load('sidebarHidden', false))
 function toggleSidebar() {
   collapsed.value = !collapsed.value
   save('sidebarHidden', collapsed.value)
+}
+
+// Hiding only changes this user's own list; the owner's sharing stays as it is.
+async function hideShared(id: number, hidden: boolean) {
+  try {
+    await api.hideShared(id, hidden)
+    if (hidden && view.value === sharedView(id)) view.value = 'all'
+    await reload()
+  } catch (e) { error.value = (e as Error).message }
+}
+
+async function hideSource(id: string, hidden: boolean) {
+  try {
+    await api.hideSource(id, hidden)
+    if (hidden && view.value === id) view.value = 'all'
+    await reload()
+  } catch (e) { error.value = (e as Error).message }
 }
 
 const number = (n: number) => n.toLocaleString(locale.value)
@@ -142,22 +168,34 @@ function params(offset: number, limit = PAGE): Record<string, string> {
   }
 }
 
-async function fetchPage(offset: number, limit = PAGE) {
-  if (view.value === 'users' || view.value === 'recordings') return
+let stationsRequest: AbortController | undefined
+
+// True when the list on screen is up to date (or no list is shown).
+async function fetchPage(offset: number, limit = PAGE): Promise<boolean> {
+  stationsRequest?.abort() // whatever was still loading is obsolete now
+  if (view.value === 'users' || view.value === 'recordings') return true
   const id = generation
+  const request = (stationsRequest = new AbortController())
+  let loaded = false
   fetching.value = true
   try {
-    const page = await api.stations(params(offset, limit))
-    if (id !== generation) return
+    const page = await api.stations(params(offset, limit), request.signal)
+    if (id !== generation) return false
+    loaded = true
+    error.value = ''
     items.value = offset ? [...items.value, ...page.items] : page.items
     total.value = page.total
     if (page.groups) groups.value = page.groups
   } catch (e) {
-    if (id === generation) error.value = (e as Error).message
+    if (id === generation && !request.signal.aborted) {
+      error.value = (e as Error).message
+      shown = '' // the next reload tries again
+    }
   } finally {
-    if (id === generation) fetching.value = false
+    if (stationsRequest === request) fetching.value = false
   }
   watchEnd() // still on screen? then the observer reports it again
+  return loaded
 }
 
 function restart() {
@@ -191,39 +229,57 @@ watch(group, restart)
 watch(view, (v) => { save('view', v); group.value = ''; groups.value = []; restart() }, { flush: 'post' })
 
 const signature = () => JSON.stringify([
-  library.value.sources.map((s) => [s.id, s.rev]),
+  library.value.sources.map((s) => [s.id, s.rev, s.hidden]),
   view.value === 'favorites' ? [...favorites.value].sort() : null,
   owner.value?.rev,
 ])
 
-async function reload() {
+// Only the newest reload may change anything; callers of an older one wait for the newest.
+let reloads = 0
+let newest: Promise<void> = Promise.resolve()
+
+function reload(): Promise<void> {
+  newest = load_(++reloads)
+  return newest
+}
+
+async function load_(id: number): Promise<void> {
   try {
     const started = revision
-    library.value = await api.library()
-    if (started === revision && !pending) favorites.value = [...library.value.favorites]
+    const fresh = await api.library()
+    if (id !== reloads) return newest
+    library.value = fresh
+    if (started === revision && !pending) favorites.value = [...fresh.favorites]
+    player.proxyAvailable = fresh.proxy
     await importLocalFavorites()
-    player.proxyAvailable = library.value.proxy
+    if (id !== reloads) return newest
     if (!['all', 'favorites', 'recordings'].includes(view.value) && !current.value && !owner.value && !(view.value === 'users' && props.user.role === 'admin')) view.value = 'all'
     const last = load('last', '')
-    if (!player.station && last) player.station = await api.station(last).catch(() => null)
-    // Refetch the visible part only when something changed, keeping the loaded length.
-    if (signature() !== shown) {
-      shown = signature()
-      generation++
-      await fetchPage(0, Math.min(500, Math.max(PAGE, items.value.length)))
+    if (!player.station && last) {
+      const station = await api.station(last).catch(() => null)
+      if (id !== reloads) return newest
+      player.station ??= station
     }
     error.value = ''
+    // Refetch the visible part only when something changed, keeping the loaded length.
+    const next = signature()
+    if (next !== shown) {
+      generation++
+      if (await fetchPage(0, Math.min(500, Math.max(PAGE, items.value.length)))) shown = next
+      if (id !== reloads) return newest
+    }
   } catch (e) {
+    if (id !== reloads) return newest
     error.value = (e as Error).message
-  } finally {
-    loading.value = false
   }
+  loading.value = false
 }
 
 let timer: number
 const onVisible = () => { if (!document.hidden) reload() } // sync after switching devices
 onMounted(() => {
   document.addEventListener('visibilitychange', onVisible)
+  window.addEventListener('online', reload)
   document.addEventListener('keydown', shortcut)
   reloadRecordings().catch(() => {})
   // While something is planned or running, follow its state.
@@ -235,9 +291,13 @@ onUnmounted(() => {
   clearInterval(timer)
   clearTimeout(searchTimer)
   observer?.disconnect()
+  stationsRequest?.abort()
+  reloads++ // ignore answers that are still on the way
   document.removeEventListener('visibilitychange', onVisible)
+  window.removeEventListener('online', reload)
   document.removeEventListener('keydown', shortcut)
   clearInterval(recordTimer)
+  cancelSleep()
   recordings.items = []
   stop()
   player.station = null
@@ -258,7 +318,7 @@ async function refresh(source: Source) {
 }
 
 async function remove(source: Source) {
-  if (!confirm(t('confirm.source', { name: source.name }))) return
+  if (!confirm(t(source.mine ? 'confirm.own' : 'confirm.source', { name: source.name }))) return
   try {
     await api.remove(source.id)
     if (player.station?.source === source.id) { stop(); player.station = null }
@@ -361,6 +421,7 @@ const hideImage = (e: Event) => ((e.target as HTMLElement).style.display = 'none
           <option v-for="g in groups" :key="g" :value="g">{{ cleanGroup(g) }}</option>
         </select>
       </div>
+      <SleepButton class="sleep-top" @click="sleeping = true" />
       <button class="icon search-toggle" :aria-label="t('nav.search')" :aria-expanded="searching" @click="toggleSearch">
         <Icon :name="searching ? 'x' : 'search'" />
       </button>
@@ -375,16 +436,28 @@ const hideImage = (e: Event) => ((e.target as HTMLElement).style.display = 'none
           <button :class="{ on: view === 'recordings' }" @click="show('recordings')"><Icon name="circle-dot" /><span>{{ t('rec.mine') }}</span><small v-if="recordings.items.length">{{ recordings.items.length }}</small></button>
           <template v-if="library.shared.length">
             <p class="section">{{ t('share.section') }}</p>
-            <button v-for="o in library.shared" :key="o.id" :class="{ on: view === sharedView(o.id) }" @click="show(sharedView(o.id))">
-              <Icon name="share-2" /><span>{{ o.username }}</span><small>{{ number(o.count) }}</small>
-            </button>
-            <p class="section">{{ t('nav.sources') }}</p>
+            <div v-for="o in library.shared" :key="o.id" class="shared-row">
+              <button :class="{ on: view === sharedView(o.id) }" @click="show(sharedView(o.id))">
+                <Icon name="share-2" /><span>{{ o.username }}</span><small>{{ number(o.count) }}</small>
+              </button>
+              <button class="hide-shared" :aria-label="t('share.hide')" :title="t('share.hide')" @click="hideShared(o.id, true)"><Icon name="x" /></button>
+            </div>
           </template>
-          <button v-for="s in library.sources" :key="s.id" :class="{ on: view === s.id }" @click="show(s.id)">
-            <Icon :name="sourceIcon(s)" /><span>{{ s.name }}</span><small>{{ s.error ? '!' : number(s.count) }}</small>
-          </button>
+          <template v-if="mine.length">
+            <p class="section">{{ t('nav.mine') }}</p>
+            <button v-for="s in mine" :key="s.id" :class="{ on: view === s.id }" @click="show(s.id)">
+              <Icon :name="sourceIcon(s)" /><span>{{ s.name }}</span><small>{{ s.error ? '!' : number(s.count) }}</small>
+            </button>
+          </template>
+          <p v-if="common.length" class="section">{{ t('nav.common') }}</p>
+          <div v-for="s in common" :key="s.id" class="shared-row">
+            <button :class="{ on: view === s.id }" @click="show(s.id)">
+              <Icon :name="sourceIcon(s)" /><span>{{ s.name }}</span><small>{{ s.error ? '!' : number(s.count) }}</small>
+            </button>
+            <button class="hide-shared" :aria-label="t('share.hide')" :title="t('share.hide')" @click="hideSource(s.id, true)"><Icon name="x" /></button>
+          </div>
         </div>
-        <button v-if="!library.readOnly" class="button add" @click="adding = true"><Icon name="plus" />{{ t('common.add') }}</button>
+        <button class="button add" @click="adding = true"><Icon name="plus" />{{ t('common.add') }}</button>
       </nav>
 
       <main v-if="view === 'users' && user.role === 'admin'">
@@ -397,12 +470,14 @@ const hideImage = (e: Event) => ((e.target as HTMLElement).style.display = 'none
         <div class="titlebar">
           <h2>{{ heading }}</h2>
           <span class="badge">{{ t('list.count', { count: number(total) }) }}</span>
-          <template v-if="current && !library.readOnly">
+          <button v-if="current && !current.mine" class="button small" @click="hideSource(current.id, true)"><Icon name="x" />{{ t('share.hide') }}</button>
+          <template v-if="current?.editable">
             <button v-if="current.type === 'playlist' && current.url" class="icon" :disabled="busy" :aria-label="t('list.refresh')" :title="t('list.refresh')" @click="refresh(current)"><Icon name="refresh-cw" /></button>
             <button class="icon" :aria-label="t('common.delete')" :title="t('common.delete')" @click="remove(current)"><Icon name="trash-2" /></button>
           </template>
           <button v-if="view === 'favorites'" class="button small" @click="sharing = true"><Icon name="share-2" />{{ t('share.button') }}</button>
           <button v-if="view === 'favorites'" class="button small" :disabled="!favorites.length" @click="clearFavorites"><Icon name="trash-2" />{{ t('fav.clear') }}</button>
+          <button v-if="owner" class="button small" @click="hideShared(owner.id, true)"><Icon name="x" />{{ t('share.hide') }}</button>
           <button v-if="owner" class="button small" :disabled="busy || !total" @click="copyShared(owner.id)"><Icon name="plus" />{{ t('share.copy') }}</button>
           <div class="chips">
             <button v-if="group" class="chip on picked" @click="group = ''"><span>{{ cleanGroup(group) }}</span><Icon name="x" /></button>
@@ -410,14 +485,16 @@ const hideImage = (e: Event) => ((e.target as HTMLElement).style.display = 'none
             <button v-if="player.station && player.state === 'idle'" class="chip" @click="play()"><Icon name="history" /><span>{{ t('chips.resume') }}</span></button>
             <button v-if="player.station && player.state !== 'idle'" class="chip live" @click="show(player.station.source)"><Icon name="audio-lines" /><span>{{ t('chips.live', { name: player.station.name }) }}</span></button>
             <button v-for="o in library.shared" :key="o.id" class="chip shared-chip" :class="{ on: view === sharedView(o.id) }" @click="show(sharedView(o.id))"><Icon name="share-2" /><span>{{ o.username }}</span></button>
-            <button v-for="(s, i) in library.sources" :key="s.id" class="chip source" :class="{ extra: i >= 5, on: view === s.id }" @click="show(s.id)"><Icon :name="sourceIcon(s)" /><span>{{ s.name }}</span></button>
-            <FilterMenu :sources="library.sources" :shared="library.shared" :groups="groups" :view="view" :group="group" @show="show" @group="group = $event" />
+            <button v-for="(s, i) in listed" :key="s.id" class="chip source" :class="{ extra: i >= 5, on: view === s.id }" @click="show(s.id)"><Icon :name="sourceIcon(s)" /><span>{{ s.name }}</span></button>
+            <FilterMenu :sources="listed" :shared="library.shared" :groups="groups" :view="view" :group="group" @show="show" @group="group = $event" />
           </div>
         </div>
 
         <p v-if="error" class="error" role="alert">{{ error }}</p>
         <p v-if="current?.error" class="error">{{ t(`error.${current.error.code}`, current.error.params) }}. {{ t('list.stale') }}</p>
         <p v-if="current?.type === 'playlist' && current.duplicates" class="note">{{ t('list.duplicates', { count: current.duplicates }) }}</p>
+
+        <p v-if="current?.truncated" class="note">{{ t('list.truncated', { count: number(current.truncated) }) }}</p>
 
         <ul class="stations">
           <li v-for="s in items" :key="s.id" :class="{ on: s.id === player.station?.id }">
@@ -432,7 +509,7 @@ const hideImage = (e: Event) => ((e.target as HTMLElement).style.display = 'none
             <button class="icon star" :class="{ on: favorites.includes(s.id) }" :aria-pressed="favorites.includes(s.id)" :aria-label="t('list.favorite')" @click="toggleFavorite(s)">
               <Icon name="star" :filled="favorites.includes(s.id)" />
             </button>
-            <button v-if="current?.type === 'folder' && !library.readOnly" class="icon" :aria-label="t('list.removeStation', { name: s.name })" :title="t('list.removeStation', { name: s.name })" @click="removeStation(current, s)">
+            <button v-if="current?.type === 'folder' && current.editable" class="icon" :aria-label="t('list.removeStation', { name: s.name })" :title="t('list.removeStation', { name: s.name })" @click="removeStation(current, s)">
               <Icon name="x" />
             </button>
           </li>
@@ -455,7 +532,7 @@ const hideImage = (e: Event) => ((e.target as HTMLElement).style.display = 'none
       <button :class="{ on: view === 'all' && !searching }" @click="searching = false; query = ''; show('all')"><Icon name="radio" />{{ t('nav.all') }}</button>
       <button :class="{ on: view === 'favorites' && !searching }" @click="searching = false; query = ''; show('favorites')"><Icon name="star" :filled="view === 'favorites' && !searching" />{{ t('nav.favorites') }}</button>
       <button :class="{ on: searching }" @click="openSearch"><Icon name="search" />{{ t('nav.search') }}</button>
-      <button v-if="!library.readOnly" @click="adding = true"><Icon name="plus" />{{ t('common.add') }}</button>
+      <button @click="adding = true"><Icon name="plus" />{{ t('common.add') }}</button>
     </nav>
   </div>
   <Modal v-if="changing" :title="t('menu.profile')" @close="changing = false">
@@ -463,8 +540,9 @@ const hideImage = (e: Event) => ((e.target as HTMLElement).style.display = 'none
     <PasswordForm @done="changing = false" />
   </Modal>
   <InfoDialog v-if="details" :station="details" :playlist="library.sources.find((s) => s.id === details!.source)?.name ?? ''" @close="details = null" />
+  <SleepDialog v-if="sleeping" @close="sleeping = false" />
   <RecordDialog v-if="toRecord" :station="toRecord" :user="user" @close="toRecord = null" />
   <ShareDialog v-if="sharing" @close="sharing = false" />
-  <SettingsDialog v-if="settings" :user="user" @close="settings = false" />
-  <AddDialog v-if="adding" :folders="folders" :folder="current?.type === 'folder' ? current.id : ''" @close="adding = false" @added="added" />
+  <SettingsDialog v-if="settings" :user="user" :hidden="library.hiddenShares" @unhide="hideShared($event, false)" :hidden-sources="hiddenSources" @unhide-source="hideSource($event, false)" @close="settings = false" />
+  <AddDialog v-if="adding" :can-share="!library.readOnly" :folders="folders" :folder="current?.type === 'folder' && current.editable ? current.id : ''" @close="adding = false" @added="added" />
 </template>

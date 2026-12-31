@@ -7,9 +7,9 @@ from fastapi import APIRouter, Depends, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
-from . import auth
+from . import access, auth
 from .errors import AppError
-from .recorder import estimate
+from .recorder import FORMATS, estimate
 from .schedule import intervals, occurrence, zone
 
 MAX_PLANNED = 20
@@ -28,6 +28,7 @@ def public(row: dict) -> dict:
     return {
         "id": row["id"], "stationId": row["station_id"], "station": row["station_name"], "startAt": row["start_at"],
         "duration": row["duration"], "length": row["length"], "bitrate": row["bitrate"], "status": row["status"],
+        "format": row["format"],
         "size": row["size"], "error": row["error"], "days": [int(d) for d in row["repeat_days"]],
         "time": row["repeat_time"],
     }
@@ -54,8 +55,8 @@ def build_router() -> APIRouter:
         state, cfg = request.app.state, request.app.state.cfg
         rows = state.db.recordings(user_id=user["id"])
         for row in rows:
-            if row["status"] == "recording" and state.recorder.path(row["id"]).exists():
-                row["size"] = state.recorder.path(row["id"]).stat().st_size
+            if row["status"] == "recording" and state.recorder.path(row).exists():
+                row["size"] = state.recorder.path(row).stat().st_size
         return {
             "available": bool(state.recorder.ffmpeg),
             "items": [public(row) for row in rows],
@@ -71,9 +72,7 @@ def build_router() -> APIRouter:
         recorder = state.recorder
         if not recorder.ffmpeg:
             raise AppError("record_unavailable", 503)
-        station = state.store.index.get(body.stationId)
-        if not station:
-            raise AppError("station_not_found", 404)
+        station, source = access.station_for(state.store, state.db, body.stationId, user)
         now = int(time.time())
         start = body.startAt or now
         if start < now - 120 or start > now + MAX_AHEAD:
@@ -103,7 +102,7 @@ def build_router() -> APIRouter:
             raise AppError("record_busy", 409)
         row = state.db.create_recording(
             user["id"], body.stationId, station["name"], station["url"], start, duration, user["record_bitrate"],
-            days, at, body.timezone if days else "",
+            days, at, body.timezone if days else "", access.restricted(source, state.db), user["record_format"],
         )
         recorder.run_due()
         return public(state.db.recording(row))
@@ -122,13 +121,14 @@ def build_router() -> APIRouter:
     async def file(recording_id: int, request: Request, download: bool = False,
                    user: dict = Depends(auth.active_user)):
         row = own(request, recording_id, user)
-        path = request.app.state.recorder.path(recording_id)
+        path = request.app.state.recorder.path(row)
+        extension, media_type, _ = FORMATS[row["format"]]
         if row["status"] != "done" or not path.exists():
             raise AppError("recording_not_found", 404)
         name = re.sub(r"[^\w .-]+", "_", row["station_name"]).strip(" ._")[:80] or "radio"
-        name = f"{name} {time.strftime('%Y-%m-%d %H-%M', time.gmtime(row['start_at']))} UTC.ogg"
+        name = f"{name} {time.strftime('%Y-%m-%d %H-%M', time.gmtime(row['start_at']))} UTC.{extension}"
         return FileResponse(
-            path, media_type="audio/ogg", filename=name,
+            path, media_type=media_type, filename=name,
             content_disposition_type="attachment" if download else "inline",
         )
 

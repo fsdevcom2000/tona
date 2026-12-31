@@ -69,7 +69,7 @@ async function submit() {
           <option v-for="m in durations" :key="m" :value="m">{{ t('rec.minutes', { count: m }) }}</option>
         </select>
       </label>
-      <p class="note">{{ t('rec.quality', { bitrate: user.recordBitrate }) }}</p>
+      <p class="note">{{ t('rec.quality', { format: user.recordFormat === 'mp3' ? 'MP3' : 'Opus', bitrate: user.recordBitrate }) }}</p>
       <p v-if="error" class="error" role="alert">{{ error }}</p>
       <div class="actions">
         <button type="button" class="button" @click="modal?.close()">{{ t('common.cancel') }}</button>

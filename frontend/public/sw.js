@@ -1,5 +1,4 @@
-// Keeps the app shell available; API calls and streams always go to the network.
-const CACHE = 'tona-v5'
+const CACHE = 'tona-__APP_VERSION__' // filled in by the build
 self.addEventListener('install', () => self.skipWaiting())
 self.addEventListener('activate', (e) => e.waitUntil(
   caches.keys()

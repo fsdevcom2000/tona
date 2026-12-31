@@ -22,7 +22,8 @@ CREATE TABLE IF NOT EXISTS users (
     last_login INTEGER,
     language TEXT,
     share_all INTEGER NOT NULL DEFAULT 0,
-    record_bitrate INTEGER NOT NULL DEFAULT 96
+    record_bitrate INTEGER NOT NULL DEFAULT 96,
+    record_format TEXT NOT NULL DEFAULT 'opus'
 );
 CREATE TABLE IF NOT EXISTS sessions (
     token TEXT PRIMARY KEY,
@@ -33,6 +34,11 @@ CREATE TABLE IF NOT EXISTS favorite_shares (
     owner_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     viewer_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     PRIMARY KEY (owner_id, viewer_id)
+);
+CREATE TABLE IF NOT EXISTS hidden_sources (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    source_id TEXT NOT NULL,
+    PRIMARY KEY (user_id, source_id)
 );
 CREATE TABLE IF NOT EXISTS recordings (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -50,7 +56,9 @@ CREATE TABLE IF NOT EXISTS recordings (
     ended INTEGER NOT NULL DEFAULT 0,
     repeat_days TEXT NOT NULL DEFAULT '',
     repeat_time TEXT NOT NULL DEFAULT '',
-    timezone TEXT NOT NULL DEFAULT ''
+    timezone TEXT NOT NULL DEFAULT '',
+    restricted INTEGER NOT NULL DEFAULT 0,
+    format TEXT NOT NULL DEFAULT 'opus'
 );
 CREATE TABLE IF NOT EXISTS hidden_shares (
     viewer_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -112,6 +120,13 @@ class Database:
         for name in ("repeat_days", "repeat_time", "timezone"):
             if name not in columns:
                 self.conn.execute(f"ALTER TABLE recordings ADD COLUMN {name} TEXT NOT NULL DEFAULT ''")
+        if "restricted" not in columns:
+            self.conn.execute("ALTER TABLE recordings ADD COLUMN restricted INTEGER NOT NULL DEFAULT 0")
+        if "format" not in columns:
+            self.conn.execute("ALTER TABLE recordings ADD COLUMN format TEXT NOT NULL DEFAULT 'opus'")
+        columns = [row["name"] for row in self.conn.execute("PRAGMA table_info(users)")]
+        if "record_format" not in columns:
+            self.conn.execute("ALTER TABLE users ADD COLUMN record_format TEXT NOT NULL DEFAULT 'opus'")
 
     def close(self) -> None:
         self.conn.close()
@@ -140,7 +155,7 @@ class Database:
         return self.user(cursor.lastrowid)
 
     def update_user(self, user_id: int, **fields) -> None:
-        allowed = {"password", "role", "active", "must_change", "last_login", "language", "record_bitrate"}
+        allowed = {"password", "role", "active", "must_change", "last_login", "language", "record_bitrate", "record_format"}
         assert fields.keys() <= allowed
         columns = ", ".join(f"{name} = ?" for name in fields)
         self.conn.execute(f"UPDATE users SET {columns} WHERE id = ?", (*fields.values(), user_id))
@@ -158,6 +173,17 @@ class Database:
             if on else "DELETE FROM favorites WHERE user_id = ? AND station_id = ?"
         )
         self.conn.execute(sql, (user_id, station_id))
+
+    def hidden_sources(self, user_id: int) -> set[str]:
+        rows = self.conn.execute("SELECT source_id FROM hidden_sources WHERE user_id = ?", (user_id,))
+        return {r["source_id"] for r in rows}
+
+    def set_source_hidden(self, user_id: int, source_id: str, hidden: bool) -> None:
+        sql = (
+            "INSERT OR IGNORE INTO hidden_sources VALUES (?, ?)"
+            if hidden else "DELETE FROM hidden_sources WHERE user_id = ? AND source_id = ?"
+        )
+        self.conn.execute(sql, (user_id, source_id))
 
     def shares(self, owner_id: int) -> dict:
         rows = self.conn.execute("SELECT viewer_id FROM favorite_shares WHERE owner_id = ?", (owner_id,))
@@ -179,6 +205,9 @@ class Database:
 
     def hide_share(self, viewer_id: int, owner_id: int) -> None:
         self.conn.execute("INSERT OR IGNORE INTO hidden_shares VALUES (?, ?)", (viewer_id, owner_id))
+
+    def unhide_share(self, viewer_id: int, owner_id: int) -> None:
+        self.conn.execute("DELETE FROM hidden_shares WHERE viewer_id = ? AND owner_id = ?", (viewer_id, owner_id))
 
     def hidden_shares(self, viewer_id: int) -> set[int]:
         rows = self.conn.execute("SELECT owner_id FROM hidden_shares WHERE viewer_id = ?", (viewer_id,))
@@ -208,11 +237,12 @@ class Database:
         return self._one("SELECT * FROM recordings WHERE id = ?", recording_id)
 
     def create_recording(self, user_id, station_id, name, url, start_at, duration, bitrate,
-                         repeat_days="", repeat_time="", timezone="") -> int:
+                         repeat_days="", repeat_time="", timezone="", restricted=False, format="opus") -> int:
         return self.conn.execute(
             "INSERT INTO recordings (user_id, station_id, station_name, url, start_at, duration, bitrate, "
-            "repeat_days, repeat_time, timezone) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (user_id, station_id, name, url, start_at, duration, bitrate, repeat_days, repeat_time, timezone),
+            "repeat_days, repeat_time, timezone, restricted, format) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (user_id, station_id, name, url, start_at, duration, bitrate, repeat_days, repeat_time, timezone,
+             int(restricted), format),
         ).lastrowid
 
     def update_recording(self, recording_id: int, **fields) -> None:
