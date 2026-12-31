@@ -87,9 +87,9 @@ Do not use `*` for `FORWARDED_ALLOW_IPS` while port 8000 is directly accessible.
 
 | Role | Listen | Edit playlists and folders | Manage users |
 |---|---|---|---|
-| Listener | Yes | No | No |
-| Editor | Yes | Yes | No |
-| Administrator | Yes | Yes | Yes |
+| Listener | Yes | Yes (personal) | No |
+| Editor | Yes | Yes (common, personal) | No |
+| Administrator | Yes | Yes (common, personal) | Yes |
 
 ### Reset administrator password
 
