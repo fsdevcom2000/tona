@@ -80,6 +80,9 @@ Do not use `*` for `FORWARDED_ALLOW_IPS` while port 8000 is directly accessible.
 | `RECORD_QUOTA_MB` | `1024` | Recording storage quota per user, in MB |
 | `RECORD_KEEP_DAYS` | `7` | Number of days recordings are kept |
 | `RECORD_MAX_CONCURRENT` | `4` | Maximum number of recordings running simultaneously on the server |
+| `USER_MAX_PLAYLISTS` | `20` | Maximum number of playlists a user can create |
+| `USER_MAX_STATIONS` | `5000` | Maximum number of stations per user |
+
 ## Roles
 
 | Role | Listen | Edit playlists and folders | Manage users |
