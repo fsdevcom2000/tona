@@ -159,6 +159,16 @@ uvicorn app.main:app --host 0.0.0.0 --port 8000
 - Installing Tona as a PWA requires HTTPS or localhost.
 - Each playlist supports up to 2,000 stations.
 
+
+## Dependencies / Third-party software
+
+This project's source code is distributed under the MIT License. At build time, the Docker image installs the following third-party software, which is **not** part of this repository:
+
+- **FFmpeg** - used for audio encoding (Opus, MP3). Installed from the Debian repositories during `docker build`. FFmpeg is licensed under the LGPL v2.1+ / GPL v2+ (depending on build configuration). Source code: https://ffmpeg.org/download.html
+- **LAME / libmp3lame** - MP3 encoder used by FFmpeg. Licensed under the LGPL. Source code: https://lame.sourceforge.io/
+
+These components are installed at build time and are not redistributed by this repository. If you build and redistribute a Docker image containing them, you are responsible for complying with their respective licenses (including providing source code or a written offer to provide it, as required by the LGPL/GPL).
+
 ## License
 
 Tona is licensed under the [MIT License](LICENSE).
